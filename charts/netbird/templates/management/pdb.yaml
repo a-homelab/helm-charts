@@ -1,1 +1,0 @@
-{{- include "common.pdb" (dict "rootCtx" $ "pdbValues" $.Values.management "componentName" "management") -}}
