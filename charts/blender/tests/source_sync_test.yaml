@@ -39,9 +39,11 @@ tests:
         documentSelector:
           path: kind
           value: CronJob
-      - equal:
+      # The repository only: the default tag and digest move with Renovate
+      # (docs/testing/helm-unittest.md).
+      - matchRegex:
           path: spec.jobTemplate.spec.template.spec.containers[0].image
-          value: rclone/rclone:1.75.1
+          pattern: "^rclone/rclone:"
         documentSelector:
           path: kind
           value: CronJob
