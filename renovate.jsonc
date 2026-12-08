@@ -69,6 +69,17 @@
       "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-ls(?<build>\\d+)$"
     },
     {
+      // An empty tag in values.yaml means the chart's appVersion (or, for
+      // postgresql, a tag each release must set). Renovate reads it as an
+      // untagged image and pins "@sha256:..." into the tag, which renders an
+      // invalid reference such as "sonarr:@sha256:...". matchCurrentValue
+      // can't match an empty value, so this uses JSONata.
+      "description": "Leave helm-values images with an empty tag unpinned",
+      "matchManagers": ["helm-values"],
+      "matchJsonata": ["currentValue = ''"],
+      "enabled": false
+    },
+    {
       // Moving a chart to another common version changes every resource it
       // renders, and the charts on 0.1.0 move to 1.x only by being rebuilt.
       "description": "Leave common library updates for Ben to merge",
