@@ -80,8 +80,8 @@ the charts and cluster components pass for what the push changed.
 
 ## What fails
 
-On a pull request, renders fail only on errors the change introduces, and the
-linters check only the files it changes. On `main`, every check covers the whole
+On a pull request, renders and chart lint fail only on errors the change
+introduces, and the hygiene linters check only the files it changes. On `main`, every check covers the whole
 repository and fails on existing findings too, until they are fixed.
 
 ## Run it locally

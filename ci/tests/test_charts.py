@@ -62,3 +62,23 @@ def test_matrix_gives_each_check_only_the_charts_it_applies_to(tmp_path):
         "schemas": ["app", "common", "postgresql"],
         "render": ["app", "legacy", "postgresql"],
     }
+
+
+def test_lint_with_a_baseline_fails_only_on_new_failures(tmp_path, monkeypatch):
+    from helm_charts_ci import charts, render
+
+    root = repo(tmp_path)
+    head = {"app": {"app (defaults)"}, "legacy": {"legacy (defaults)"}}
+    base = {"legacy": {"legacy (defaults)"}}
+    monkeypatch.setattr(
+        charts,
+        "lint_failures",
+        lambda tree, name, show: (head if tree == root else base).get(name, set()),
+    )
+    monkeypatch.setattr(render, "checkout", lambda repo, ref, into: into)
+    monkeypatch.setattr(render, "run", lambda *a, **k: None)
+    picked = [root / "charts/app", root / "charts/legacy"]
+    assert charts.lint(root, picked, baseline="HEAD^1") == 1
+    head["app"] = set()
+    assert charts.lint(root, picked, baseline="HEAD^1") == 0
+    assert charts.lint(root, picked) == 1

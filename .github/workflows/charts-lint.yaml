@@ -67,14 +67,22 @@ jobs:
           fi
           printf '%s' "$REGISTRY_PASSWORD" | helm registry login registry.benfu.me --username "$REGISTRY_USERNAME" --password-stdin
 
+      # On a pull request, a failure the chart also has before the change is
+      # reported but doesn't fail; on main, every failure does.
       - name: Lint the chart
+        env:
+          FULL: ${{ inputs.full }}
         run: |
+          args=(--chart "$CHART")
+          if [ "$FULL" != "true" ]; then
+            args+=(--baseline HEAD^1)
+          fi
           # Both Helm versions in ci/mise.toml, latest first; ci/mise.toml says why.
           status=0
           for helm in latest 3; do
             echo "::group::Helm ${helm}"
             mise --cd ci exec "helm@${helm}" -- \
-              uv run --frozen --package helm-charts-ci lint-charts --chart "$CHART" || status=1
+              uv run --frozen --package helm-charts-ci lint-charts "${args[@]}" || status=1
             echo "::endgroup::"
           done
           exit "$status"

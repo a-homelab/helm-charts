@@ -6,7 +6,9 @@ the local common library when common changes, or every chart when the change
 touches CI itself or there is no base.
 
 `lint-charts` runs `helm lint --strict` on each chart, once per values file in
-its ci/ and examples/ directories, or with its defaults when it has none.
+its ci/ and examples/ directories, or with its defaults when it has none. With
+--baseline REV it also lints the charts at REV and fails only on failures REV
+doesn't have, as pull requests do.
 
 `test-charts` runs `helm unittest --strict` on each chart with helm-unittest
 suites (tests/*_test.yaml), then pytest on each chart with Python tests
@@ -23,7 +25,7 @@ check the charts list-charts would select; with neither, every chart.
 
 Usage:
   list-charts [--base HEAD^1]
-  lint-charts --chart blender
+  lint-charts --chart blender [--baseline HEAD^1]
   test-charts [--base HEAD^1]
   check-schemas --chart postgresql --cache DIR
 """
@@ -35,6 +37,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -134,25 +137,51 @@ def report(kind: str, total: int, failed: list[str]) -> int:
     return 1 if failed else 0
 
 
-def lint(repo: Path, charts: list[Path]) -> int:
-    failed = []
-    for chart in charts:
-        error = render.prepare_dependencies(repo, chart)
-        if error:
-            failed.append(f"{chart.name}: {error}")
-            continue
-        for values in values_files(chart):
-            args = ["helm", "lint", "--strict", str(chart)]
-            if values:
-                args += ["-f", str(values)]
-            done = render.run(args)
-            if done.returncode != 0:
-                label = f"{chart.name} ({values.name if values else 'defaults'})"
-                failed.append(label)
+def lint_failures(tree: Path, chart_name: str, show: bool) -> set[str]:
+    """Labels of the values sets that fail `helm lint --strict` for a chart in tree."""
+    chart = tree / "charts" / chart_name
+    if not (chart / "Chart.yaml").exists():
+        return set()
+    error = render.prepare_dependencies(tree, chart)
+    if error:
+        if show:
+            print(f"{chart_name}: {error}")
+        return {f"{chart_name} (dependencies)"}
+    failed = set()
+    for values in values_files(chart):
+        args = ["helm", "lint", "--strict", str(chart)]
+        if values:
+            args += ["-f", str(values)]
+        done = render.run(args)
+        if done.returncode != 0:
+            label = f"{chart_name} ({values.name if values else 'defaults'})"
+            failed.add(label)
+            if show:
                 print(f"::group::helm lint failed: {label}")
                 print(done.stdout + done.stderr)
                 print("::endgroup::")
-    return report("Linted", len(charts), failed)
+    return failed
+
+
+def lint(repo: Path, charts: list[Path], baseline: str | None = None) -> int:
+    """Lint each chart; with a baseline, fail only on failures it doesn't have."""
+    failed = set()
+    for chart in charts:
+        failed |= lint_failures(repo, chart.name, show=True)
+    existing: set[str] = set()
+    if baseline and failed:
+        with tempfile.TemporaryDirectory(prefix="lint-baseline-") as scratch:
+            tree = render.checkout(repo, baseline, Path(scratch) / "base")
+            try:
+                for chart in charts:
+                    existing |= lint_failures(tree, chart.name, show=False)
+            finally:
+                render.run(
+                    ["git", "worktree", "remove", "--force", str(tree)], cwd=repo
+                )
+    for label in sorted(failed & existing):
+        print(f"Fails before and after the change too: {label}")
+    return report("Linted", len(charts), sorted(failed - existing))
 
 
 def test(repo: Path, charts: list[Path]) -> int:
@@ -211,7 +240,9 @@ def schemas(repo: Path, charts: list[Path], cache: Path) -> int:
     return report("Schema-checked", len(charts), failed)
 
 
-def parse(description: str, cache: bool = False) -> argparse.Namespace:
+def parse(
+    description: str, cache: bool = False, baseline: bool = False
+) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=description, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -225,6 +256,11 @@ def parse(description: str, cache: bool = False) -> argparse.Namespace:
     which.add_argument(
         "--base", help="check the charts a change since this revision touches"
     )
+    if baseline:
+        parser.add_argument(
+            "--baseline",
+            help="fail only on lint failures this revision doesn't have",
+        )
     if cache:
         parser.add_argument(
             "--cache",
@@ -265,7 +301,8 @@ def list_main() -> int:
 
 
 def lint_main() -> int:
-    return lint(*selected(parse(__doc__)))
+    args = parse(__doc__, baseline=True)
+    return lint(*selected(args), baseline=args.baseline)
 
 
 def test_main() -> int:
