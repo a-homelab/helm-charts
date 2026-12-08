@@ -1,6 +1,6 @@
 """Select, lint, unit-test and schema-check this repository's charts.
 
-`list-charts` prints, as JSON, the charts each check covers, for the charts
+`list-changed-charts` prints, as JSON, the charts each check covers, for the charts
 component's per-chart matrix: every chart a change touches, plus every chart on
 the local common library when common changes, or every chart when the change
 touches CI itself or there is no base.
@@ -21,10 +21,10 @@ upstream sources, and for postgresql and kafka, and for common, whose vendored
 schemas they use, that their examples validate against their pinned CRDs.
 
 Each takes --chart NAME, repeatable, for the charts to check, or --base REV to
-check the charts list-charts would select; with neither, every chart.
+check the charts list-changed-charts would select; with neither, every chart.
 
 Usage:
-  list-charts [--base HEAD^1]
+  list-changed-charts [--base HEAD^1]
   lint-charts --chart blender [--baseline HEAD^1]
   test-charts [--base HEAD^1]
   check-schemas --chart postgresql --cache DIR

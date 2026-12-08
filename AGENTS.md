@@ -23,7 +23,7 @@ workspace member in `ci/`, and every other tool comes from `ci/mise.toml` and
 - Check a chart: `uv run --package helm-charts-ci lint-charts --chart <chart>`, then
   `test-charts`, `check-schemas --cache /tmp/schema-sources` and
   `render-charts --base HEAD^1 --head HEAD --out /tmp/rendered` the same way. CI runs
-  each check once per chart a change touches (`list-charts`).
+  each check once per chart a change touches (`list-changed-charts`).
 - A chart that needs values to render ships them in `charts/<chart>/ci/`; CI lints,
   tests and renders it with each file there and in `examples/`.
 

@@ -1,4 +1,4 @@
-name: Charts select
+name: Charts detect changes
 
 # Which charts each charts check covers, for the per-chart matrix in
 # charts-ci-pr.yaml and charts-ci-main.yaml: the charts the commit under test
@@ -17,22 +17,22 @@ on:
     outputs:
       lint:
         description: JSON array of the charts to lint.
-        value: ${{ jobs.select.outputs.lint }}
+        value: ${{ jobs.detect-changes.outputs.lint }}
       test:
         description: JSON array of the charts with tests.
-        value: ${{ jobs.select.outputs.test }}
+        value: ${{ jobs.detect-changes.outputs.test }}
       schemas:
         description: JSON array of the charts with schema checks.
-        value: ${{ jobs.select.outputs.schemas }}
+        value: ${{ jobs.detect-changes.outputs.schemas }}
       render:
         description: JSON array of the charts to render.
-        value: ${{ jobs.select.outputs.render }}
+        value: ${{ jobs.detect-changes.outputs.render }}
 
 permissions: {}
 
 jobs:
-  select:
-    name: Select
+  detect-changes:
+    name: Detect changed charts
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -40,10 +40,10 @@ jobs:
     env:
       MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}/ci
     outputs:
-      lint: ${{ steps.select.outputs.lint }}
-      test: ${{ steps.select.outputs.test }}
-      schemas: ${{ steps.select.outputs.schemas }}
-      render: ${{ steps.select.outputs.render }}
+      lint: ${{ steps.changed.outputs.lint }}
+      test: ${{ steps.changed.outputs.test }}
+      schemas: ${{ steps.changed.outputs.schemas }}
+      render: ${{ steps.changed.outputs.render }}
     steps:
       # The commit under test: on a pull request the merge commit GitHub builds
       # on main, on a push the pushed commit. Its first parent is the base.
@@ -62,8 +62,8 @@ jobs:
           # Pushes to main write the tool cache; pull requests only read it.
           cache_save: ${{ inputs.full }}
 
-      - name: Select the charts
-        id: select
+      - name: List the changed charts
+        id: changed
         env:
           FULL: ${{ inputs.full }}
         run: |
@@ -71,7 +71,7 @@ jobs:
           if [ "$FULL" != "true" ]; then
             args+=(--base HEAD^1)
           fi
-          selection=$(uv run --frozen --package helm-charts-ci list-charts "${args[@]}")
+          selection=$(uv run --frozen --package helm-charts-ci list-changed-charts "${args[@]}")
           for check in lint test schemas render; do
             echo "${check}=$(jq -c ".${check}" <<<"$selection")" >> "$GITHUB_OUTPUT"
           done

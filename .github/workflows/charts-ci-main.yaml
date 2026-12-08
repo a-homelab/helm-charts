@@ -1,6 +1,6 @@
 name: Charts CI (Main)
 
-# The charts checks for ci-main.yaml: it checks every chart and fails on findings that predate the push. select lists
+# The charts checks for ci-main.yaml: it checks every chart and fails on findings that predate the push. detect-changes lists
 # the charts each check covers, and each check runs once per chart, so a chart's
 # result stands on its own.
 on:
@@ -14,21 +14,21 @@ on:
 permissions: {}
 
 jobs:
-  select:
+  detect-changes:
     permissions:
       contents: read
-    uses: ./.github/workflows/charts-select.yaml
+    uses: ./.github/workflows/charts-detect-changes.yaml
     with:
       full: true
 
   lint:
     needs:
-      - select
-    if: needs.select.outputs.lint != '[]'
+      - detect-changes
+    if: needs.detect-changes.outputs.lint != '[]'
     strategy:
       fail-fast: false
       matrix:
-        chart: ${{ fromJSON(needs.select.outputs.lint) }}
+        chart: ${{ fromJSON(needs.detect-changes.outputs.lint) }}
     permissions:
       contents: read
     uses: ./.github/workflows/charts-lint.yaml
@@ -41,12 +41,12 @@ jobs:
 
   test:
     needs:
-      - select
-    if: needs.select.outputs.test != '[]'
+      - detect-changes
+    if: needs.detect-changes.outputs.test != '[]'
     strategy:
       fail-fast: false
       matrix:
-        chart: ${{ fromJSON(needs.select.outputs.test) }}
+        chart: ${{ fromJSON(needs.detect-changes.outputs.test) }}
     permissions:
       contents: read
     uses: ./.github/workflows/charts-test.yaml
@@ -59,12 +59,12 @@ jobs:
 
   schemas:
     needs:
-      - select
-    if: needs.select.outputs.schemas != '[]'
+      - detect-changes
+    if: needs.detect-changes.outputs.schemas != '[]'
     strategy:
       fail-fast: false
       matrix:
-        chart: ${{ fromJSON(needs.select.outputs.schemas) }}
+        chart: ${{ fromJSON(needs.detect-changes.outputs.schemas) }}
     permissions:
       contents: read
     uses: ./.github/workflows/charts-schemas.yaml
@@ -77,12 +77,12 @@ jobs:
 
   render:
     needs:
-      - select
-    if: needs.select.outputs.render != '[]'
+      - detect-changes
+    if: needs.detect-changes.outputs.render != '[]'
     strategy:
       fail-fast: false
       matrix:
-        chart: ${{ fromJSON(needs.select.outputs.render) }}
+        chart: ${{ fromJSON(needs.detect-changes.outputs.render) }}
     permissions:
       contents: read
     uses: ./.github/workflows/charts-render.yaml

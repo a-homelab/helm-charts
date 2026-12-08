@@ -44,7 +44,7 @@ name would gain a prefix.
 | `docs` | `docs-lint`: markdownlint, and lychee on links between this repository's files. |
 | `repo` | `repo-lint`: yamllint, whitespace and end-of-file hooks, and the Renovate config validator. `repo-secrets`: gitleaks, reporting without failing. |
 
-The `charts` component fans out per chart. `charts-select` runs `list-charts`,
+The `charts` component fans out per chart. `charts-detect-changes` runs `list-changed-charts`,
 which picks the charts a change touches, plus every chart built on the local
 common library when common changes, or every chart when the change touches CI
 itself (`ci/`, the charts workflows, the orchestrators, the uv workspace) and on
@@ -90,7 +90,7 @@ From the repository root, with mise and uv:
 
 ```sh
 mise --cd ci install
-uv run --package helm-charts-ci list-charts --base HEAD^1
+uv run --package helm-charts-ci list-changed-charts --base HEAD^1
 uv run --package helm-charts-ci lint-charts --chart blender
 uv run --package helm-charts-ci test-charts --base HEAD^1
 uv run --package helm-charts-ci check-schemas --chart common --cache /tmp/schema-sources
@@ -100,5 +100,5 @@ prek run --group scripts --all-files
 ```
 
 `--chart` checks one chart, and is repeatable; `--base` checks the charts
-`list-charts` would select; with neither, every chart. `render-charts --base HEAD` without
+`list-changed-charts` would select; with neither, every chart. `render-charts --base HEAD` without
 `--head` compares the working tree with the last commit.
