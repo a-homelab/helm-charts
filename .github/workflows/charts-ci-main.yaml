@@ -1,6 +1,8 @@
 name: Charts CI (Main)
 
-# The charts checks for ci-main.yaml: it checks everything and fails on findings that predate the push.
+# The charts checks for ci-main.yaml: it checks every chart and fails on findings that predate the push. select lists
+# the charts each check covers, and each check runs once per chart, so a chart's
+# result stands on its own.
 on:
   workflow_call:
     secrets:
@@ -12,42 +14,90 @@ on:
 permissions: {}
 
 jobs:
+  select:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/charts-select.yaml
+    with:
+      full: true
+
   lint:
+    needs:
+      - select
+    if: needs.select.outputs.lint != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        chart: ${{ fromJSON(needs.select.outputs.lint) }}
     permissions:
       contents: read
     uses: ./.github/workflows/charts-lint.yaml
     with:
+      chart: ${{ matrix.chart }}
       full: true
     secrets:
       registry-username: ${{ secrets.registry-username }}
       registry-password: ${{ secrets.registry-password }}
 
   test:
+    needs:
+      - select
+    if: needs.select.outputs.test != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        chart: ${{ fromJSON(needs.select.outputs.test) }}
     permissions:
       contents: read
     uses: ./.github/workflows/charts-test.yaml
     with:
+      chart: ${{ matrix.chart }}
       full: true
     secrets:
       registry-username: ${{ secrets.registry-username }}
       registry-password: ${{ secrets.registry-password }}
 
   schemas:
+    needs:
+      - select
+    if: needs.select.outputs.schemas != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        chart: ${{ fromJSON(needs.select.outputs.schemas) }}
     permissions:
       contents: read
     uses: ./.github/workflows/charts-schemas.yaml
     with:
+      chart: ${{ matrix.chart }}
       full: true
     secrets:
       registry-username: ${{ secrets.registry-username }}
       registry-password: ${{ secrets.registry-password }}
 
   render:
+    needs:
+      - select
+    if: needs.select.outputs.render != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        chart: ${{ fromJSON(needs.select.outputs.render) }}
     permissions:
       contents: read
     uses: ./.github/workflows/charts-render.yaml
     with:
+      chart: ${{ matrix.chart }}
       full: true
     secrets:
       registry-username: ${{ secrets.registry-username }}
       registry-password: ${{ secrets.registry-password }}
+
+  # A failed render still reports, so the review sees its errors, and a
+  # change with no chart to render reports that, so the review's artifact
+  # always exists.
+  render-report:
+    needs:
+      - render
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/charts-render-report.yaml

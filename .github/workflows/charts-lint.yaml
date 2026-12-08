@@ -1,11 +1,14 @@
 name: Charts lint
 
-# `helm lint --strict` on each chart, with each values file in its ci/ and
-# examples/ directories, on Helm 4 and Helm 3 (ci/mise.toml says why).
-# ci/src/helm_charts_ci/charts.py.
+# `helm lint --strict` on one chart, with each values file in its ci/ and
+# examples/ directories, on Helm 4 and Helm 3. ci/src/helm_charts_ci/charts.py.
 on:
   workflow_call:
     inputs:
+      chart:
+        description: The chart to check, by its directory name under charts/.
+        type: string
+        required: true
       full:
         description: >-
           Check everything, and fail on findings that predate the change. False
@@ -26,17 +29,14 @@ permissions: {}
 
 jobs:
   lint:
-    name: Lint (Helm ${{ matrix.helm }})
-    strategy:
-      fail-fast: false
-      matrix:
-        helm: [latest, "3"]
+    name: Lint
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     permissions:
       contents: read
     env:
       MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}/ci
+      CHART: ${{ inputs.chart }}
     steps:
       # The commit under test: on a pull request the merge commit GitHub builds
       # on main, on a push the pushed commit. Its first parent is the base.
@@ -55,15 +55,6 @@ jobs:
           # Pushes to main write the tool cache; pull requests only read it.
           cache_save: ${{ inputs.full }}
 
-      # mise installs both Helm versions in ci/mise.toml; the matrix's goes
-      # first on PATH for the steps after this one.
-      - name: Use Helm ${{ matrix.helm }}
-        env:
-          HELM: ${{ matrix.helm }}
-        run: |
-          helm_bin=$(mise --cd ci exec "helm@${HELM}" -- which helm)
-          dirname "$helm_bin" >> "$GITHUB_PATH"
-
       # A step's `if:` can't read secrets, so the step checks for them itself.
       - name: Log in to the chart registry
         env:
@@ -76,12 +67,14 @@ jobs:
           fi
           printf '%s' "$REGISTRY_PASSWORD" | helm registry login registry.benfu.me --username "$REGISTRY_USERNAME" --password-stdin
 
-      - name: Lint the charts
-        env:
-          FULL: ${{ inputs.full }}
+      - name: Lint the chart
         run: |
-          args=()
-          if [ "$FULL" != "true" ]; then
-            args+=(--base HEAD^1)
-          fi
-          uv run --frozen --package helm-charts-ci lint-charts "${args[@]}"
+          # Both Helm versions in ci/mise.toml, latest first; ci/mise.toml says why.
+          status=0
+          for helm in latest 3; do
+            echo "::group::Helm ${helm}"
+            mise --cd ci exec "helm@${helm}" -- \
+              uv run --frozen --package helm-charts-ci lint-charts --chart "$CHART" || status=1
+            echo "::endgroup::"
+          done
+          exit "$status"

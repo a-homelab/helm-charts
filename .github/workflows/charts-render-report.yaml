@@ -1,0 +1,50 @@
+name: Charts render report
+
+# Merges each chart's `rendered-<chart>` artifact into one `rendered-changes`
+# report, which the Renovate review reads.
+on:
+  workflow_call: {}
+
+permissions: {}
+
+jobs:
+  report:
+    name: Report
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Download the charts' renders
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: rendered-*
+          path: ${{ runner.temp }}/parts
+
+      - name: Merge the renders
+        run: |
+          out="${RUNNER_TEMP}/rendered"
+          mkdir -p "$out/manifests"
+          {
+            echo "# Rendered chart changes"
+            echo
+          } > "$out/index.md"
+          for part in "${RUNNER_TEMP}"/parts/rendered-*/; do
+            [ -f "${part}index.md" ] || continue
+            # Each part's index starts with the same title and a blank line.
+            tail -n +3 "${part}index.md" >> "$out/index.md"
+            if [ -d "${part}manifests" ]; then
+              cp -R "${part}manifests/." "$out/manifests/"
+            fi
+          done
+          if [ "$(wc -l < "$out/index.md")" -le 2 ]; then
+            echo "No chart rendered." >> "$out/index.md"
+          fi
+          cat "$out/index.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rendered-changes
+          path: ${{ runner.temp }}/rendered
+          overwrite: true
+          retention-days: 7

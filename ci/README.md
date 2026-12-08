@@ -37,18 +37,25 @@ name would gain a prefix.
 
 | Component | Leaves and what they run |
 | --- | --- |
-| `charts` | `charts-lint`: `helm lint --strict` per values set. `charts-test`: helm-unittest suites and the charts' Python tests. Both run on Helm 4 and Helm 3. `charts-schemas`: generated values schemas are current, the common library's vendored output schemas match their pinned sources, and the PostgreSQL and Kafka examples validate against their pinned CRDs. `charts-render`: each chart rendered before and after, checked with kubeconform, pluto and kube-linter, and uploaded as `rendered-changes` for the Renovate review. |
+| `charts` | Per chart (see below). `charts-lint`: `helm lint --strict` per values set. `charts-test`: helm-unittest suites and the chart's Python tests. Both run on Helm 4 and Helm 3. `charts-schemas`: the generated values schema is current; for common, the vendored output schemas match their pinned sources; for postgresql, kafka and common, the examples validate against their pinned CRDs. `charts-render`: the chart rendered before and after, checked with kubeconform, pluto and kube-linter; `charts-render-report` merges every chart's render into `rendered-changes` for the Renovate review. |
 | `cluster` | `cluster-test`: the common library's admission and Gateway API tests in a kind cluster per node image in `config.yaml`. It takes about 20 minutes, so only common library changes run it on a pull request. |
 | `scripts` | `scripts-lint`: ShellCheck, shfmt and ruff. `scripts-test`: pytest on `ci/tests`. |
 | `workflows` | `workflows-lint`: actionlint, zizmor and the workflow schema. |
 | `docs` | `docs-lint`: markdownlint, and lychee on links between this repository's files. |
 | `repo` | `repo-lint`: yamllint, whitespace and end-of-file hooks, and the Renovate config validator. `repo-secrets`: gitleaks, reporting without failing. |
 
+The `charts` component fans out per chart. `charts-select` runs `list-charts`,
+which picks the charts a change touches, plus every chart built on the local
+common library when common changes, or every chart when the change touches CI
+itself (`ci/`, the charts workflows, the orchestrators, the uv workspace) and on
+`main`. Each check then runs as a matrix with one job per chart it applies to:
+`test` only for charts with tests, `schemas` only for charts with schema checks,
+and `render` for every chart but the common library. A chart's checks show up
+and fail on their own, such as `charts / lint (blender) / Lint`.
+
 A values set is each values file in a chart's `ci/` and `examples/` directories,
 or the chart's defaults when it has none; a chart that requires values ships a
-`ci/` file with them. With a base revision, the charts checks cover the charts a
-change touches, plus every chart built on the local common library when common
-changes.
+`ci/` file with them.
 
 `build-push-charts.yaml` publishes the common library on pushes to `main`, after
 the charts and cluster components pass for what the push changed.
@@ -83,13 +90,15 @@ From the repository root, with mise and uv:
 
 ```sh
 mise --cd ci install
-uv run --package helm-charts-ci lint-charts --base HEAD^1
+uv run --package helm-charts-ci list-charts --base HEAD^1
+uv run --package helm-charts-ci lint-charts --chart blender
 uv run --package helm-charts-ci test-charts --base HEAD^1
-uv run --package helm-charts-ci check-schemas --cache /tmp/schema-sources
+uv run --package helm-charts-ci check-schemas --chart common --cache /tmp/schema-sources
 uv run --package helm-charts-ci render-charts --base HEAD^1 --head HEAD --out /tmp/rendered
 uv run --package helm-charts-ci pytest ci/tests
 prek run --group scripts --all-files
 ```
 
-Leave out `--base` to check every chart. `render-charts --base HEAD` without
+`--chart` checks one chart, and is repeatable; `--base` checks the charts
+`list-charts` would select; with neither, every chart. `render-charts --base HEAD` without
 `--head` compares the working tree with the last commit.

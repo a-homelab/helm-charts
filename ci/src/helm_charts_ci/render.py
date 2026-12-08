@@ -29,6 +29,7 @@ needs `helm registry login registry.benfu.me` for the private charts.
 Usage:
   render-charts --base HEAD^1 --head HEAD --out DIR --fail-on-error
   render-charts --base HEAD^1 --head HEAD --out DIR --all --fail-on-existing
+  render-charts --base HEAD^1 --head HEAD --out DIR --chart blender --fail-on-error
   render-charts --base HEAD --out DIR --fail-on-error    # head: working tree
 """
 
@@ -441,6 +442,11 @@ def main() -> int:
         "--all", action="store_true", help="render every chart, not only changed ones"
     )
     parser.add_argument(
+        "--chart",
+        action="append",
+        help="render this chart, by name, instead of the changed ones; repeatable",
+    )
+    parser.add_argument(
         "--fail-on-error",
         action="store_true",
         help="exit 1 on an error the change introduces",
@@ -473,7 +479,9 @@ def main() -> int:
             checkout(repo, args.head, Path(scratch) / "head") if args.head else repo
         )
         try:
-            if args.all:
+            if args.chart:
+                names = sorted(set(args.chart))
+            elif args.all:
                 names = sorted(chart_names(base_tree) | chart_names(head_tree))
             else:
                 names = changed_charts(repo, args.base, args.head)

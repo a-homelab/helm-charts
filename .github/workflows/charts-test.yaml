@@ -1,10 +1,14 @@
 name: Charts test
 
-# helm-unittest suites (tests/*_test.yaml) and the charts' Python tests
+# One chart's helm-unittest suites (tests/*_test.yaml) and Python tests
 # (tests/test_*.py), on Helm 4 and Helm 3. ci/src/helm_charts_ci/charts.py.
 on:
   workflow_call:
     inputs:
+      chart:
+        description: The chart to check, by its directory name under charts/.
+        type: string
+        required: true
       full:
         description: >-
           Check everything, and fail on findings that predate the change. False
@@ -25,17 +29,14 @@ permissions: {}
 
 jobs:
   test:
-    name: Test (Helm ${{ matrix.helm }})
-    strategy:
-      fail-fast: false
-      matrix:
-        helm: [latest, "3"]
+    name: Test
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
     env:
       MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}/ci
+      CHART: ${{ inputs.chart }}
     steps:
       # The commit under test: on a pull request the merge commit GitHub builds
       # on main, on a push the pushed commit. Its first parent is the base.
@@ -54,15 +55,6 @@ jobs:
           # Pushes to main write the tool cache; pull requests only read it.
           cache_save: ${{ inputs.full }}
 
-      # mise installs both Helm versions in ci/mise.toml; the matrix's goes
-      # first on PATH for the steps after this one.
-      - name: Use Helm ${{ matrix.helm }}
-        env:
-          HELM: ${{ matrix.helm }}
-        run: |
-          helm_bin=$(mise --cd ci exec "helm@${HELM}" -- which helm)
-          dirname "$helm_bin" >> "$GITHUB_PATH"
-
       # A step's `if:` can't read secrets, so the step checks for them itself.
       - name: Log in to the chart registry
         env:
@@ -76,7 +68,8 @@ jobs:
           printf '%s' "$REGISTRY_PASSWORD" | helm registry login registry.benfu.me --username "$REGISTRY_USERNAME" --password-stdin
 
       # mise renames the release's untt-linux-amd64 binary to untt, while the
-      # plugin's plugin.yaml names the original.
+      # plugin's plugin.yaml names the original. Both Helm versions read the
+      # same plugin directory.
       - name: Install helm-unittest as a Helm plugin
         run: |
           plugin="$(helm env HELM_PLUGINS)/unittest"
@@ -84,12 +77,14 @@ jobs:
           cp -R "$(mise --cd ci where github:helm-unittest/helm-unittest)/." "$plugin"
           ln -sf untt "$plugin/untt-linux-amd64"
 
-      - name: Run the chart tests
-        env:
-          FULL: ${{ inputs.full }}
+      - name: Run the chart's tests
         run: |
-          args=()
-          if [ "$FULL" != "true" ]; then
-            args+=(--base HEAD^1)
-          fi
-          uv run --frozen --package helm-charts-ci test-charts "${args[@]}"
+          # Both Helm versions in ci/mise.toml, latest first; ci/mise.toml says why.
+          status=0
+          for helm in latest 3; do
+            echo "::group::Helm ${helm}"
+            mise --cd ci exec "helm@${helm}" -- \
+              uv run --frozen --package helm-charts-ci test-charts --chart "$CHART" || status=1
+            echo "::endgroup::"
+          done
+          exit "$status"

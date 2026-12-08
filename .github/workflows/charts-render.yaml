@@ -1,12 +1,16 @@
 name: Charts render
 
-# Renders every chart the commit under test touches (every one with `full`),
-# before and after, and checks the renders with kubeconform, pluto and
-# kube-linter. Uploads the report as `rendered-changes` for the Renovate review.
-# ci/src/helm_charts_ci/render.py.
+# Renders one chart before and after the commit under test and checks the
+# renders with kubeconform, pluto and kube-linter. Uploads the report as
+# `rendered-<chart>`; charts-render-report.yaml merges them for the Renovate
+# review. ci/src/helm_charts_ci/render.py.
 on:
   workflow_call:
     inputs:
+      chart:
+        description: The chart to check, by its directory name under charts/.
+        type: string
+        required: true
       full:
         description: >-
           Check everything, and fail on findings that predate the change. False
@@ -29,11 +33,12 @@ jobs:
   render:
     name: Render
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     permissions:
       contents: read
     env:
       MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}/ci
+      CHART: ${{ inputs.chart }}
     steps:
       # The commit under test: on a pull request the merge commit GitHub builds
       # on main, on a push the pushed commit. Its first parent is the base.
@@ -64,38 +69,31 @@ jobs:
           fi
           printf '%s' "$REGISTRY_PASSWORD" | helm registry login registry.benfu.me --username "$REGISTRY_USERNAME" --password-stdin
 
-      - name: Render and check the charts
+      - name: Render and check the chart
         env:
           FULL: ${{ inputs.full }}
         run: |
-          args=(--base HEAD^1 --head HEAD --out "${RUNNER_TEMP}/rendered")
+          args=(--base HEAD^1 --head HEAD --out "${RUNNER_TEMP}/rendered" --chart "$CHART")
           if [ "$FULL" = "true" ]; then
-            args+=(--all --fail-on-existing)
+            args+=(--fail-on-existing)
           else
             args+=(--fail-on-error)
           fi
           uv run --frozen --package helm-charts-ci render-charts "${args[@]}"
 
-      # The step summary caps at 1 MiB; a full render's report can be larger,
-      # so it lists only the errors and notes there.
       - name: Summarise the render
         if: ${{ !cancelled() }}
         env:
           REPORT: ${{ runner.temp }}/rendered/index.md
         run: |
           [ -f "$REPORT" ] || exit 0
-          if [ "$(wc -c < "$REPORT")" -lt 900000 ]; then
-            cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
-          else
-            { echo "# Rendered chart changes: errors and notes"; echo; grep -E '^(### |- (Error|Note))' "$REPORT"; } \
-              | head -c 900000 >> "$GITHUB_STEP_SUMMARY"
-          fi
+          cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the render
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: rendered-changes
+          name: rendered-${{ inputs.chart }}
           path: ${{ runner.temp }}/rendered
           if-no-files-found: ignore
           overwrite: true

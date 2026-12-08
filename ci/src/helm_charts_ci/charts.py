@@ -1,4 +1,9 @@
-"""Lint, unit-test and schema-check this repository's charts.
+"""Select, lint, unit-test and schema-check this repository's charts.
+
+`list-charts` prints, as JSON, the charts each check covers, for the charts
+component's per-chart matrix: every chart a change touches, plus every chart on
+the local common library when common changes, or every chart when the change
+touches CI itself or there is no base.
 
 `lint-charts` runs `helm lint --strict` on each chart, once per values file in
 its ci/ and examples/ directories, or with its defaults when it has none.
@@ -8,23 +13,26 @@ suites (tests/*_test.yaml), then pytest on each chart with Python tests
 (tests/test_*.py).
 
 `check-schemas` checks that each generated values.schema.json is current
-(common, common-tests, and every chart with schema/extensions.json), that the
-common library's vendored output schemas match their pinned upstream sources,
-and that the PostgreSQL and Kafka examples validate against their pinned CRDs.
+(common, common-tests, and every chart with schema/extensions.json). For
+common it also checks that the vendored output schemas match their pinned
+upstream sources, and for postgresql and kafka, and for common, whose vendored
+schemas they use, that their examples validate against their pinned CRDs.
 
-With --base, only the charts with a file that changed since that revision are
-checked, plus every chart built on the local common library when common
-changes. Pushes to main check everything.
+Each takes --chart NAME, repeatable, for the charts to check, or --base REV to
+check the charts list-charts would select; with neither, every chart.
 
 Usage:
-  lint-charts [--base HEAD^1]
+  list-charts [--base HEAD^1]
+  lint-charts --chart blender
   test-charts [--base HEAD^1]
-  check-schemas [--base HEAD^1] --cache DIR
+  check-schemas --chart postgresql --cache DIR
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -36,6 +44,18 @@ from helm_charts_ci import render
 COMMON = "common"
 # Charts whose values.schema.json common_schema generates without extensions.
 SCHEMA_BASES = ("common", "common-tests")
+# Example validators, per chart they validate; common's run them too, because
+# they read the common library's vendored schemas.
+EXAMPLE_VALIDATORS = {
+    "postgresql": "validate-postgresql-examples",
+    "kafka": "validate-kafka-examples",
+}
+# Files that change how every chart is checked: CI's code, tools and settings,
+# and the workflows that run the charts checks.
+CI_FILES = re.compile(
+    r"^(ci/(?!tests/)|\.github/workflows/(charts-|ci-pr\.yaml$|ci-main\.yaml$|config/)"
+    r"|pyproject\.toml$|uv\.lock$)"
+)
 
 
 def all_charts(repo: Path) -> list[Path]:
@@ -51,15 +71,55 @@ def on_local_common(repo: Path, chart: Path) -> bool:
     )
 
 
-def changed(repo: Path, charts: list[Path], base: str | None) -> list[Path]:
-    """The charts a change touches, or every chart without a base."""
-    if not base:
+def changed_files(repo: Path, base: str) -> list[str]:
+    done = render.run(["git", "diff", "--name-only", base, "HEAD"], cwd=repo)
+    if done.returncode != 0:
+        raise SystemExit(f"git diff failed: {done.stderr.strip()}")
+    return done.stdout.splitlines()
+
+
+def select(repo: Path, files: list[str] | None) -> list[Path]:
+    """The charts a change touches, or every chart without a list of files."""
+    charts = all_charts(repo)
+    if files is None or any(CI_FILES.match(f) for f in files):
         return charts
-    names = set(render.changed_charts(repo, base, "HEAD"))
+    names = {
+        Path(f).parts[1]
+        for f in files
+        if len(Path(f).parts) >= 3 and f.startswith("charts/")
+    }
     picked = [c for c in charts if c.name in names]
     if COMMON in names:
         picked += [c for c in charts if c not in picked and on_local_common(repo, c)]
     return sorted(picked)
+
+
+def is_library(chart: Path) -> bool:
+    meta = yaml.safe_load((chart / "Chart.yaml").read_text()) or {}
+    return meta.get("type") == "library"
+
+
+def has_tests(chart: Path) -> bool:
+    tests = chart / "tests"
+    return any(tests.glob("*_test.yaml")) or any(tests.glob("test_*.py"))
+
+
+def has_schema_checks(chart: Path) -> bool:
+    return (
+        chart.name in SCHEMA_BASES
+        or chart.name in EXAMPLE_VALIDATORS
+        or (chart / "schema/extensions.json").exists()
+    )
+
+
+def matrix(charts: list[Path]) -> dict[str, list[str]]:
+    """The charts each check covers."""
+    return {
+        "lint": [c.name for c in charts],
+        "test": [c.name for c in charts if has_tests(c)],
+        "schemas": [c.name for c in charts if has_schema_checks(c)],
+        "render": [c.name for c in charts if not is_library(c)],
+    }
 
 
 def values_files(chart: Path) -> list[Path | None]:
@@ -117,11 +177,11 @@ def test(repo: Path, charts: list[Path]) -> int:
         if done.returncode != 0:
             failed.append("pytest")
     if not unittest and not pytest:
-        print("No chart with tests changed.")
+        print("No chart with tests to run.")
     return report("Tested", len(set(unittest) | set(pytest)), failed)
 
 
-def schemas(repo: Path, charts: list[Path], base: str | None, cache: Path) -> int:
+def schemas(repo: Path, charts: list[Path], cache: Path) -> int:
     failed = []
     for chart in charts:
         extensions = chart / "schema/extensions.json"
@@ -137,15 +197,12 @@ def schemas(repo: Path, charts: list[Path], base: str | None, cache: Path) -> in
             failed.append(f"{chart.name}: values.schema.json is out of date")
     names = {c.name for c in charts}
     commands = []
-    if not base or COMMON in names:
+    if COMMON in names:
         commands.append(
             ("vendored output schemas", ["update-common-schemas", "--check"], "common")
         )
-    for chart, command in (
-        ("postgresql", "validate-postgresql-examples"),
-        ("kafka", "validate-kafka-examples"),
-    ):
-        if not base or chart in names or COMMON in names:
+    for chart, command in EXAMPLE_VALIDATORS.items():
+        if chart in names or COMMON in names:
             commands.append((f"{chart} examples", [command], chart))
     for label, command, folder in commands:
         done = subprocess.run([*command, "--cache", str(cache / folder)], check=False)
@@ -161,7 +218,13 @@ def parse(description: str, cache: bool = False) -> argparse.Namespace:
     parser.add_argument(
         "--repo", type=Path, default=render.ROOT, help="checkout (default: this one)"
     )
-    parser.add_argument("--base", help="check only charts changed since this revision")
+    which = parser.add_mutually_exclusive_group()
+    which.add_argument(
+        "--chart", action="append", help="a chart to check, by name; repeatable"
+    )
+    which.add_argument(
+        "--base", help="check the charts a change since this revision touches"
+    )
     if cache:
         parser.add_argument(
             "--cache",
@@ -174,7 +237,31 @@ def parse(description: str, cache: bool = False) -> argparse.Namespace:
 
 def selected(args: argparse.Namespace) -> tuple[Path, list[Path]]:
     repo = args.repo.resolve()
-    return repo, changed(repo, all_charts(repo), args.base)
+    if args.chart:
+        charts = {c.name: c for c in all_charts(repo)}
+        unknown = sorted(set(args.chart) - set(charts))
+        if unknown:
+            raise SystemExit(f"No chart named {', '.join(unknown)} under charts/")
+        return repo, [charts[name] for name in sorted(set(args.chart))]
+    files = changed_files(repo, args.base) if args.base else None
+    return repo, select(repo, files)
+
+
+def list_main() -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument(
+        "--repo", type=Path, default=render.ROOT, help="checkout (default: this one)"
+    )
+    parser.add_argument(
+        "--base", help="select the charts a change since this revision touches"
+    )
+    args = parser.parse_args()
+    repo = args.repo.resolve()
+    files = changed_files(repo, args.base) if args.base else None
+    print(json.dumps(matrix(select(repo, files)), separators=(",", ":")))
+    return 0
 
 
 def lint_main() -> int:
@@ -188,4 +275,4 @@ def test_main() -> int:
 def schemas_main() -> int:
     args = parse(__doc__, cache=True)
     repo, charts = selected(args)
-    return schemas(repo, charts, args.base, args.cache)
+    return schemas(repo, charts, args.cache)

@@ -1,0 +1,78 @@
+name: Charts select
+
+# Which charts each charts check covers, for the per-chart matrix in
+# charts-ci-pr.yaml and charts-ci-main.yaml: the charts the commit under test
+# touches, plus every chart on the local common library when common changes,
+# or every chart when the change touches CI itself or `full` is set.
+# ci/src/helm_charts_ci/charts.py.
+on:
+  workflow_call:
+    inputs:
+      full:
+        description: >-
+          Select every chart. False selects the charts the commit under test
+          changes.
+        type: boolean
+        default: false
+    outputs:
+      lint:
+        description: JSON array of the charts to lint.
+        value: ${{ jobs.select.outputs.lint }}
+      test:
+        description: JSON array of the charts with tests.
+        value: ${{ jobs.select.outputs.test }}
+      schemas:
+        description: JSON array of the charts with schema checks.
+        value: ${{ jobs.select.outputs.schemas }}
+      render:
+        description: JSON array of the charts to render.
+        value: ${{ jobs.select.outputs.render }}
+
+permissions: {}
+
+jobs:
+  select:
+    name: Select
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}/ci
+    outputs:
+      lint: ${{ steps.select.outputs.lint }}
+      test: ${{ steps.select.outputs.test }}
+      schemas: ${{ steps.select.outputs.schemas }}
+      render: ${{ steps.select.outputs.render }}
+    steps:
+      # The commit under test: on a pull request the merge commit GitHub builds
+      # on main, on a push the pushed commit. Its first parent is the base.
+      - name: Check out the commit under test
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Install the CI tools
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          # No version: the newest mise release at least a day old. Every
+          # tool's version comes from ci/mise.toml and ci/mise.lock.
+          working_directory: ci
+          # Pushes to main write the tool cache; pull requests only read it.
+          cache_save: ${{ inputs.full }}
+
+      - name: Select the charts
+        id: select
+        env:
+          FULL: ${{ inputs.full }}
+        run: |
+          args=()
+          if [ "$FULL" != "true" ]; then
+            args+=(--base HEAD^1)
+          fi
+          selection=$(uv run --frozen --package helm-charts-ci list-charts "${args[@]}")
+          for check in lint test schemas render; do
+            echo "${check}=$(jq -c ".${check}" <<<"$selection")" >> "$GITHUB_OUTPUT"
+          done
+          jq . <<<"$selection"
