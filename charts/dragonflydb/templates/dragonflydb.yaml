@@ -61,10 +61,20 @@ spec:
   {{- if .Values.auth.enabled }}
   authentication:
     {{- if eq .Values.auth.mode "password" }}
-    {{- $secret := include "dragonflydb.passwordSecret" . | fromYaml }}
     passwordFromSecret:
-      name: {{ $secret.name | quote }}
-      key: {{ $secret.key | quote }}
+      {{- if .Values.auth.password.existingSecret }}
+      name: {{ required "auth.password.existingSecret.name is required when existingSecret is set" .Values.auth.password.existingSecret.name | quote }}
+      key: {{ .Values.auth.password.existingSecret.key | default "password" | quote }}
+      {{- else if eq .Values.credentials.mode "existing" }}
+      name: {{ required "credentials.existing.secretName is required when credentials.mode is existing" .Values.credentials.existing.secretName | quote }}
+      key: {{ .Values.credentials.existing.secretKey | quote }}
+      {{- else if eq .Values.credentials.mode "generated" }}
+      # password-generator.yaml and externalsecret-password.yaml create it.
+      name: "{{ include "dragonflydb.fullname" . }}-password"
+      key: password
+      {{- else }}
+      {{- fail (printf "credentials.mode must be generated or existing, not %q" .Values.credentials.mode) }}
+      {{- end }}
 
     {{- else if eq .Values.auth.mode "tls" }}
     {{- if and .Values.tls.enabled .Values.auth.clientCaCertSecret }}
