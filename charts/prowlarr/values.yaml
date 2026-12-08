@@ -8,7 +8,7 @@ image:
   repository: lscr.io/linuxserver/prowlarr
   pullPolicy: IfNotPresent
   # Overrides the image tag whose default is the chart appVersion.
-  tag: ""
+  tag: "@sha256:5411875d60114c4cedeb0a681b531da790b22e1901d7b15563a742dccea6e628"
 
 imagePullSecrets: []
 nameOverride: ""

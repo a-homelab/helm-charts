@@ -46,7 +46,7 @@ components:
     container:
       image:
         repository: lscr.io/linuxserver/blender
-        tag: 5.2.2-ls240
+        tag: 5.2.2-ls240@sha256:8b1377cca1a53009e5e2ad4bc313c21edee6abc89cf0333ef3f06b35a661be11
       env:
         PUID: "1000"
         PGID: "1000"
@@ -249,7 +249,7 @@ components:
     container:
       image:
         repository: rclone/rclone
-        tag: 1.75.1
+        tag: 1.75.1@sha256:45401ad7410db1d67ffdb58e19059ad20b0d8e0285a60e38bbec55cc1019c7a5
       command: [/bin/sh, /opt/blender-bootstrap/sync_sources.sh]
       env:
         HOME: /tmp
