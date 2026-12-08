@@ -8,7 +8,7 @@ import subprocess
 
 import pytest
 import yaml
-from common_schema import ROOT, compose, validate_manifest
+from helm_charts_ci.common_schema import ROOT, compose, validate_manifest
 
 
 @pytest.fixture
@@ -923,7 +923,7 @@ def test_kubernetes_schema_matrix(render, version):
 
 
 def test_custom_output_schemas_fail_closed():
-    from common_schema import crd_schemas
+    from helm_charts_ci.common_schema import crd_schemas
 
     manifest = {
         "apiVersion": "example.com/v1",
@@ -981,7 +981,7 @@ def test_custom_output_schemas_fail_closed():
 
 
 def test_output_schema_extensions_preserve_crd_semantics():
-    from common_schema import crd_schemas
+    from helm_charts_ci.common_schema import crd_schemas
 
     schema = {
         "type": "object",

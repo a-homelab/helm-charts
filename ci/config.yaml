@@ -1,0 +1,21 @@
+# Settings the CI checks share (ci/README.md).
+
+# The Kubernetes version renders are validated against: kubeconform's schemas,
+# and pluto's removed APIs. It is the version the a-homelab cluster runs; pluto
+# also notes what the next minor removes or deprecates.
+kubeVersion: v1.32.13
+
+# kind node images the common library's admission tests run on
+# (.github/workflows/cluster-test.yaml): the oldest and newest Kubernetes minors
+# the library supports, and the one with Gateway API traffic tests. Renovate
+# updates each image's tag and digest.
+kindNodes:
+  - kubernetes: "1.31"
+    image: kindest/node:v1.31.9@sha256:156da58ab617d0cb4f56bbdb4b493f4dc89725505347a4babde9e9544888bb92
+    gateway: false
+  - kubernetes: "1.36"
+    image: kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed
+    gateway: true
+  - kubernetes: "1.37"
+    image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+    gateway: false

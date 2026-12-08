@@ -1,0 +1,5 @@
+# A uv workspace with no package of its own. Its members are the Python
+# projects this repository maintains; ci/ holds the checks CI runs
+# (ci/README.md).
+[tool.uv.workspace]
+members = ["ci"]

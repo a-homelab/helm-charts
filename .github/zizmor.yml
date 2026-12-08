@@ -1,0 +1,11 @@
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        # Our own reusable workflows are referenced at @main on purpose: a merged
+        # change reaches every caller on its next run.
+        a-homelab/*: any
+  # Local reusable workflows keep `./`: actionlint 1.7.12 doesn't parse GitHub's
+  # `$/` self-repository syntax.
+  self-repository:
+    disable: true

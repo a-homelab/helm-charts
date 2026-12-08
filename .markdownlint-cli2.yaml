@@ -1,0 +1,7 @@
+config:
+  # Prose wraps where the writer chose; tables and links run long.
+  MD013: false
+  # The Open Knowledge Format pages in docs/ carry a front-matter title as well
+  # as an H1.
+  MD025:
+    front_matter_title: ""

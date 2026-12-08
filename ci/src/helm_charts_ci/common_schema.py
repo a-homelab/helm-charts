@@ -7,9 +7,10 @@ from pathlib import Path
 
 import yaml
 from jsonschema import Draft7Validator
-from update_common_schemas import reduce_schema
 
-ROOT = Path(__file__).resolve().parents[1]
+from helm_charts_ci.update_common_schemas import reduce_schema
+
+ROOT = Path(__file__).resolve().parents[3]
 SOURCE = ROOT / "charts/common/schema/values.schema.json"
 VENDOR = SOURCE.parent / "vendor"
 

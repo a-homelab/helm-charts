@@ -5,11 +5,12 @@ from pathlib import Path
 
 import jsonschema
 import yaml
-from download import cached_download
-from update_common_schemas import reduce_schema
-from validate_postgresql_schemas import strict_objects
 
-ROOT = Path(__file__).resolve().parents[1]
+from helm_charts_ci.download import cached_download
+from helm_charts_ci.postgresql_examples import strict_objects
+from helm_charts_ci.update_common_schemas import reduce_schema
+
+ROOT = Path(__file__).resolve().parents[3]
 CHART = ROOT / "charts/kafka"
 
 SOURCE_KEYS = {

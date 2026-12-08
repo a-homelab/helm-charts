@@ -123,7 +123,6 @@ the SQL object or shorten `fullnameOverride` instead. Map-key changes alone do
 not rename CRs.
 See [Kubernetes naming constraints](https://kubernetes.io/docs/concepts/overview/working-with-objects/names/).
 
-
 The default Database/DatabaseRole/Pooler/ScheduledBackup wave is one greater than
 the Cluster wave, so Argo CD waits for a healthy Cluster (including a plugin
 rollout) before an immediate backup starts;
@@ -611,8 +610,8 @@ From the repository root:
 ```sh
 helm lint charts/postgresql --strict -f charts/postgresql/examples/existing.yaml
 helm unittest charts/postgresql
-python scripts/validate_postgresql_schemas.py --cache /tmp/postgresql-schema-sources
-python scripts/check_postgresql_consumers.py \
+uv run --package helm-charts-ci validate-postgresql-examples --cache /tmp/postgresql-schema-sources
+uv run --package helm-charts-ci python scripts/check_postgresql_consumers.py \
   --baseline-ref <commit the consumers pin> \
   --manifests ../gitops
 ```

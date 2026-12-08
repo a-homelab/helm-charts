@@ -1,0 +1,15 @@
+name: Docs CI (PR)
+
+# The docs checks for ci-pr.yaml: it checks only what the pull request changes.
+on:
+  workflow_call: {}
+
+permissions: {}
+
+jobs:
+  lint:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/docs-lint.yaml
+    with:
+      full: false

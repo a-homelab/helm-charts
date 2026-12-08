@@ -1,0 +1,4 @@
+# gitleaks' default rules. Add an allowlist entry here, with the reason, for a
+# finding that is not a secret.
+[extend]
+useDefault = true

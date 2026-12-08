@@ -1,0 +1,15 @@
+name: Cluster CI (Main)
+
+# The cluster checks for ci-main.yaml: it checks everything and fails on findings that predate the push.
+on:
+  workflow_call: {}
+
+permissions: {}
+
+jobs:
+  test:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/cluster-test.yaml
+    with:
+      full: true

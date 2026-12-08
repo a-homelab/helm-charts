@@ -1,0 +1,67 @@
+name: Renovate
+
+# Runs Renovate on this repository through the reusable workflow in
+# a-homelab/github-actions; see its docs/renovate.md.
+on:
+  schedule:
+    # Hourly, as Renovate's maintainers recommend: this repository is public,
+    # so runs cost no Actions minutes. A minute other than :00, which GitHub
+    # delays or drops under load.
+    - cron: "17 * * * *"
+  # Re-run when the repository's Renovate config changes.
+  push:
+    branches:
+      - main
+    paths:
+      - renovate.jsonc
+  # A ticked checkbox in the dependency dashboard or a Renovate PR. The
+  # reusable workflow ignores edits that Renovate makes itself.
+  issues:
+    types:
+      - edited
+  pull_request:
+    types:
+      - edited
+  workflow_dispatch:
+    inputs:
+      log-level:
+        description: Renovate log level
+        type: choice
+        default: info
+        options:
+          - info
+          - debug
+      dry-run:
+        description: Dry run mode (off runs for real)
+        type: choice
+        default: "off"
+        options:
+          - "off"
+          - extract
+          - lookup
+          - full
+      repository-cache:
+        description: Repository cache
+        type: choice
+        default: enabled
+        options:
+          - enabled
+          - disabled
+          - reset
+
+permissions: {}
+
+jobs:
+  renovate:
+    uses: a-homelab/github-actions/.github/workflows/renovate.yaml@main
+    with:
+      client-id: ${{ vars.RENOVATE_APP_CLIENT_ID }}
+      log-level: ${{ inputs.log-level || 'info' }}
+      dry-run: ${{ inputs.dry-run != 'off' && inputs.dry-run || '' }}
+      repository-cache: ${{ inputs.repository-cache || 'enabled' }}
+    secrets:
+      app-private-key: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
+      # Charts on common 0.1.0 depend on it from the private chart registry.
+      host-rules: >-
+        ${{ format('[{{"matchHost":"registry.benfu.me","username":"{0}","password":"{1}"}}]',
+        secrets.HELM_INTERNAL_REGISTRY_USERNAME, secrets.HELM_INTERNAL_REGISTRY_PASSWORD) }}

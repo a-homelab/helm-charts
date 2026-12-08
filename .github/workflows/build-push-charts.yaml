@@ -5,64 +5,80 @@ on:
     branches:
       - main
 
-env:
-  PUBLIC_REGISTRY: registry.benfu.me/helm
-  INTERNAL_REGISTRY: registry.benfu.me/helm-internal
-  # https://github.com/kubernetes-sigs/kubectl-validate/releases
-  KUBECTL_VALIDATE_VERSION: v0.0.4
+# Publishes the common library chart. release-please will replace this with
+# releases per chart.
+permissions: {}
 
 jobs:
-  validate-common:
-    uses: ./.github/workflows/test-common.yaml
+  # The checks of what the push changed, as for a pull request; ci-main.yaml
+  # also runs everything, but a publish shouldn't wait on the existing lint
+  # backlog it reports.
+  validate-charts:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/charts-ci-pr.yaml
+    secrets:
+      registry-username: ${{ secrets.HELM_INTERNAL_REGISTRY_USERNAME }}
+      registry-password: ${{ secrets.HELM_INTERNAL_REGISTRY_PASSWORD }}
+
+  validate-cluster:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/cluster-ci-pr.yaml
 
   build-push:
     concurrency:
       group: publish-common-chart
       cancel-in-progress: false
-    needs: validate-common
+    needs:
+      - validate-charts
+      - validate-cluster
     name: Build and push charts
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
     strategy:
       matrix:
         chart:
           - chart: common
             registry: public
+    env:
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}/ci
+      CHART: ${{ matrix.chart.chart }}
+      REGISTRY: ${{ matrix.chart.registry == 'public' && 'registry.benfu.me/helm' || 'registry.benfu.me/helm-internal' }}
     steps:
-      - name: Checkout sources
-        uses: actions/checkout@v4
-      
-      - uses: azure/setup-helm@v4.3.1
+      - name: Check out the pushed commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          version: v3.22.0
+          persist-credentials: false
+
+      - name: Install the CI tools
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          # No version: the newest mise release at least a day old. Every
+          # tool's version comes from ci/mise.toml and ci/mise.lock.
+          working_directory: ci
+          cache_save: false
 
       - name: Lint
-        run: helm lint charts/${{ matrix.chart.chart }} --strict --debug
+        run: helm lint "charts/${CHART}" --strict
 
-      - name: Build chart
-        run: |-
-          mkdir -p dist/
-          helm package charts/${{ matrix.chart.chart }} --destination dist/
-      
-      - name: Extract version
-        id: extract-version
-        run: |-
-          version="$(yq '.version' charts/${{ matrix.chart.chart }}/Chart.yaml)"
-          echo "chart-version=${version}" >> "${GITHUB_OUTPUT}"
-      
-      - name: Login to the helm registry
-        run: |-
-          echo "${HELM_INTERNAL_REGISTRY_PASSWORD}" | helm registry login "${PUBLIC_REGISTRY}" --username "${HELM_INTERNAL_REGISTRY_USERNAME}" --password-stdin
-          echo "${HELM_INTERNAL_REGISTRY_PASSWORD}" | helm registry login "${INTERNAL_REGISTRY}" --username "${HELM_INTERNAL_REGISTRY_USERNAME}" --password-stdin
+      - name: Build the chart
+        id: build
+        run: |
+          mkdir -p dist
+          helm package "charts/${CHART}" --destination dist
+          version=$(helm show chart "charts/${CHART}" | sed -n 's/^version: //p')
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to the chart registry
         env:
-          HELM_INTERNAL_REGISTRY_USERNAME: ${{ secrets.HELM_INTERNAL_REGISTRY_USERNAME }}
-          HELM_INTERNAL_REGISTRY_PASSWORD: ${{ secrets.HELM_INTERNAL_REGISTRY_PASSWORD }}
+          REGISTRY_USERNAME: ${{ secrets.HELM_INTERNAL_REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.HELM_INTERNAL_REGISTRY_PASSWORD }}
+        run: printf '%s' "$REGISTRY_PASSWORD" | helm registry login registry.benfu.me --username "$REGISTRY_USERNAME" --password-stdin
 
-      - name: Push chart
-        if: matrix.chart.registry == 'public'
-        run: |-
-          helm push dist/${{ matrix.chart.chart }}-${{ steps.extract-version.outputs.chart-version }}.tgz "oci://${PUBLIC_REGISTRY}"
-      
-      - name: Push chart
-        if: matrix.chart.registry == 'internal'
-        run: |-
-          helm push dist/${{ matrix.chart.chart }}-${{ steps.extract-version.outputs.chart-version }}.tgz "oci://${INTERNAL_REGISTRY}"
+      - name: Push the chart
+        env:
+          VERSION: ${{ steps.build.outputs.version }}
+        run: helm push "dist/${CHART}-${VERSION}.tgz" "oci://${REGISTRY}"

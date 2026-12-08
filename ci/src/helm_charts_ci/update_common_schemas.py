@@ -5,9 +5,10 @@ import json
 from pathlib import Path
 
 import yaml
-from download import cached_download
 
-VENDOR = Path(__file__).resolve().parents[1] / "charts/common/schema/vendor"
+from helm_charts_ci.download import cached_download
+
+VENDOR = Path(__file__).resolve().parents[3] / "charts/common/schema/vendor"
 
 
 def reduce_schema(node):

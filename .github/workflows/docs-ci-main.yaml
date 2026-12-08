@@ -1,0 +1,15 @@
+name: Docs CI (Main)
+
+# The docs checks for ci-main.yaml: it checks everything and fails on findings that predate the push.
+on:
+  workflow_call: {}
+
+permissions: {}
+
+jobs:
+  lint:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/docs-lint.yaml
+    with:
+      full: true

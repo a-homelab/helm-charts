@@ -1,0 +1,96 @@
+# Hygiene checks, run with prek (https://github.com/j178/prek), which reads
+# this file like pre-commit and adds `groups`. CI runs each component's group
+# from its leaf workflow (ci/README.md):
+#   prek run --group scripts --from-ref BASE --to-ref HEAD
+# Locally: `prek install` for the commit hook, or `prek run --all-files`.
+# Each hook's rev pins its tool version; Renovate's pre-commit manager
+# updates them.
+
+# The common library's vendored upstream schemas are generated, minified
+# JSON (charts/common/schema/vendor/README.md), and charts/index.yaml is the
+# chart repository index Helm writes.
+exclude: ^(charts/common/schema/vendor/|charts/index\.yaml$)
+
+repos:
+  - repo: builtin
+    hooks:
+      # Two trailing spaces are a line break in Markdown.
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+        groups: [repo]
+      - id: end-of-file-fixer
+        groups: [repo]
+      - id: mixed-line-ending
+        args: [--fix=no]
+        groups: [repo]
+      - id: check-merge-conflict
+        groups: [repo]
+      - id: check-json
+        groups: [repo]
+
+  - repo: https://github.com/adrienverge/yamllint
+    rev: v1.38.0
+    hooks:
+      - id: yamllint
+        args: [--strict]
+        groups: [repo]
+
+  - repo: https://github.com/renovatebot/pre-commit-hooks
+    rev: 45.15.1
+    hooks:
+      # --no-global: given a file name, the validator would otherwise check it
+      # as Renovate's global, self-hosted config.
+      - id: renovate-config-validator
+        args: [--strict, --no-global]
+        groups: [repo]
+
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1-1
+    hooks:
+      - id: shellcheck
+        groups: [scripts]
+
+  - repo: https://github.com/scop/pre-commit-shfmt
+    rev: v3.15.0-1
+    hooks:
+      - id: shfmt
+        args: [-d, -i, "2", -ci]
+        groups: [scripts]
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        groups: [scripts]
+      - id: ruff-format
+        args: [--check]
+        types_or: [python, pyi]
+        groups: [scripts]
+
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      # Top-level files only: GitHub loads workflows from there, and
+      # .github/workflows/config/ holds the path filters, which aren't one.
+      - id: actionlint
+        files: ^\.github/workflows/[^/]+\.ya?ml$
+        groups: [workflows]
+
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: v1.33.1
+    hooks:
+      - id: zizmor
+        groups: [workflows]
+
+  - repo: https://github.com/python-jsonschema/check-jsonschema
+    rev: 0.40.0
+    hooks:
+      - id: check-github-workflows
+        files: ^\.github/workflows/[^/]+\.ya?ml$
+        groups: [workflows]
+
+  - repo: https://github.com/DavidAnson/markdownlint-cli2
+    rev: v0.24.2
+    hooks:
+      - id: markdownlint-cli2
+        groups: [docs]

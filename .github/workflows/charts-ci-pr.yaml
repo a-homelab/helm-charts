@@ -1,0 +1,53 @@
+name: Charts CI (PR)
+
+# The charts checks for ci-pr.yaml: it checks only what the pull request changes.
+on:
+  workflow_call:
+    secrets:
+      registry-username:
+        required: false
+      registry-password:
+        required: false
+
+permissions: {}
+
+jobs:
+  lint:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/charts-lint.yaml
+    with:
+      full: false
+    secrets:
+      registry-username: ${{ secrets.registry-username }}
+      registry-password: ${{ secrets.registry-password }}
+
+  test:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/charts-test.yaml
+    with:
+      full: false
+    secrets:
+      registry-username: ${{ secrets.registry-username }}
+      registry-password: ${{ secrets.registry-password }}
+
+  schemas:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/charts-schemas.yaml
+    with:
+      full: false
+    secrets:
+      registry-username: ${{ secrets.registry-username }}
+      registry-password: ${{ secrets.registry-password }}
+
+  render:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/charts-render.yaml
+    with:
+      full: false
+    secrets:
+      registry-username: ${{ secrets.registry-username }}
+      registry-password: ${{ secrets.registry-password }}

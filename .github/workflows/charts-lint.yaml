@@ -1,0 +1,87 @@
+name: Charts lint
+
+# `helm lint --strict` on each chart, with each values file in its ci/ and
+# examples/ directories, on Helm 4 and Helm 3 (ci/mise.toml says why).
+# ci/src/helm_charts_ci/charts.py.
+on:
+  workflow_call:
+    inputs:
+      full:
+        description: >-
+          Check everything, and fail on findings that predate the change. False
+          checks only what the commit under test changes.
+        type: boolean
+        default: false
+    secrets:
+      registry-username:
+        description: >-
+          Login for registry.benfu.me, where charts on common 0.1.0 get it.
+          Without it, those charts fail to resolve their dependencies.
+        required: false
+      registry-password:
+        description: Password for registry-username.
+        required: false
+
+permissions: {}
+
+jobs:
+  lint:
+    name: Lint (Helm ${{ matrix.helm }})
+    strategy:
+      fail-fast: false
+      matrix:
+        helm: [latest, "3"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}/ci
+    steps:
+      # The commit under test: on a pull request the merge commit GitHub builds
+      # on main, on a push the pushed commit. Its first parent is the base.
+      - name: Check out the commit under test
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Install the CI tools
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          # No version: the newest mise release at least a day old. Every
+          # tool's version comes from ci/mise.toml and ci/mise.lock.
+          working_directory: ci
+          # Pushes to main write the tool cache; pull requests only read it.
+          cache_save: ${{ inputs.full }}
+
+      # mise installs both Helm versions in ci/mise.toml; the matrix's goes
+      # first on PATH for the steps after this one.
+      - name: Use Helm ${{ matrix.helm }}
+        env:
+          HELM: ${{ matrix.helm }}
+        run: |
+          helm_bin=$(mise --cd ci exec "helm@${HELM}" -- which helm)
+          dirname "$helm_bin" >> "$GITHUB_PATH"
+
+      # A step's `if:` can't read secrets, so the step checks for them itself.
+      - name: Log in to the chart registry
+        env:
+          REGISTRY_USERNAME: ${{ secrets.registry-username }}
+          REGISTRY_PASSWORD: ${{ secrets.registry-password }}
+        run: |
+          if [ -z "$REGISTRY_USERNAME" ]; then
+            echo "No registry login; charts on common 0.1.0 can't resolve it."
+            exit 0
+          fi
+          printf '%s' "$REGISTRY_PASSWORD" | helm registry login registry.benfu.me --username "$REGISTRY_USERNAME" --password-stdin
+
+      - name: Lint the charts
+        env:
+          FULL: ${{ inputs.full }}
+        run: |
+          args=()
+          if [ "$FULL" != "true" ]; then
+            args+=(--base HEAD^1)
+          fi
+          uv run --frozen --package helm-charts-ci lint-charts "${args[@]}"

@@ -1,0 +1,34 @@
+# The binaries CI's checks run. Each asks for the latest release; mise.lock
+# records the exact version and checksum CI installs (`mise install --locked`).
+# Renovate's mise manager moves the lockfile forward with lock file
+# maintenance, and `mise lock --bump` does the same by hand. Pin a version here
+# only when the latest breaks something, with a comment saying why.
+
+# The oldest mise that reads this lockfile; CI installs the newest release.
+min_version = "2026.11.12"
+
+[settings]
+lockfile = true
+
+[tools]
+# uv runs the helm-charts-ci workspace on this Python.
+python = "latest"
+uv = "latest"
+prek = "latest"
+# The first is the default. 3 is not a pin: Argo CD renders these charts with
+# Helm 3 while Helm 4 is current, so lint and tests run on both
+# (charts-lint.yaml, charts-test.yaml); drop it when Argo CD moves to Helm 4.
+helm = ["latest", "3"]
+# A Helm plugin, not a command: CI links this install into $HELM_PLUGINS.
+"github:helm-unittest/helm-unittest" = "latest"
+kubeconform = "latest"
+pluto = "latest"
+kube-linter = "latest"
+kind = "latest"
+# The common library's cluster tests drive their kind clusters with it.
+kubectl = "latest"
+# blender's source-sync tests drive the rclone the chart's job runs; without
+# it they skip.
+rclone = "latest"
+gitleaks = "latest"
+lychee = "latest"

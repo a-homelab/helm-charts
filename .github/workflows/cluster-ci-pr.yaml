@@ -1,0 +1,15 @@
+name: Cluster CI (PR)
+
+# The cluster checks for ci-pr.yaml: it checks only what the pull request changes.
+on:
+  workflow_call: {}
+
+permissions: {}
+
+jobs:
+  test:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/cluster-test.yaml
+    with:
+      full: false
