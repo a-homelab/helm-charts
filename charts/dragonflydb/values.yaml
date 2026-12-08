@@ -26,20 +26,51 @@ auth:
   # https://www.dragonflydb.io/docs/managing-dragonfly/operator/authentication
   mode: password
 
-  # The chart will auto-generate a password using external-secrets.
+  # Compatibility alias for credentials.mode existing (see credentials below):
+  # a non-empty name here references that Secret and renders no ESO resources,
+  # whatever credentials.mode says. Prefer credentials.existing.
   password:
-    # Key to use inside the k8s secret
-    secretKey: password
-
-    # Use this option to use an existing k8s secret instead of the auto-generated one.
+    # existingSecret:
+    #   name: my-existing-secret
+    #   key: my-secret-key
     existingSecret: {}
-      # name: my-existing-secret
-      # key: my-secret-key
 
-  # Name of existing secret containing CA certificate files that will
-  # be checked during client authentication
-  # clientCaCertSecret:
-  #   name: my-tls-secret
+  # auth.mode tls: an existing Secret with the CA that verifies client
+  # certificates, such as {name: my-tls-secret}. Requires tls.enabled.
+  clientCaCertSecret: {}
+
+# Who controls the password Secret when auth.enabled and auth.mode is password.
+# The same mechanism as the postgresql chart's credentials, without rotation.
+#   generated  ESO Password generator and ExternalSecret, both named
+#              <fullname>-password, creating Secret <fullname>-password with
+#              keys username (default, Dragonfly's user) and password. The
+#              Secret is immutable and ESO generates it once: refreshPolicy
+#              CreatedOnce, so neither a chart change, a force-sync annotation
+#              nor a recreated ExternalSecret changes the password. Deleting
+#              the Secret is not undone; delete the ExternalSecret too to mint
+#              a new password, then restart Dragonfly and its clients.
+#              Requires External Secrets Operator.
+#   existing   reference a Secret managed elsewhere (a SealedSecret); no ESO
+#              resources.
+# No rotation: the operator passes the password to Dragonfly as
+# DFLY_requirepass from a secretKeyRef, read at start, and owns the
+# StatefulSet, so a changed Secret reaches Dragonfly only through a restart
+# nothing here would trigger.
+credentials:
+  mode: generated
+  # existing mode only: the Secret and its key holding the password.
+  existing:
+    secretName: ""
+    secretKey: password
+  # ESO Password generator spec (generated mode).
+  # https://external-secrets.io/latest/api/generator/password/
+  password:
+    length: 42
+    digits: 5
+    symbols: 5
+    symbolCharacters: "-_$@"
+    noUpper: false
+    allowRepeat: true
 
 snapshot:
   enabled: false
@@ -56,10 +87,11 @@ snapshot:
     # 30 days filled the 5G quota, and failed saves then left an incomplete newest
     # snapshot that replicas could not load.
     retentionDays: 2
+    # existingSecret:
+    #   name: my-existing-secret
+    #   key: my-secret-key
     existingSecret: {}
-      # name: my-existing-secret
-      # key: my-secret-key
-    
+
     endpoint: rook-ceph-rgw-k8s-store.rook-ceph.svc
     insecure: true
 
@@ -88,28 +120,28 @@ annotations: {}
 
 podAnnotations: {}
 
+# podSecurityContext:
+#   fsGroup: 2000
 podSecurityContext: {}
-  # fsGroup: 2000
 
+# securityContext:
+#   capabilities:
+#     drop:
+#       - ALL
+#   readOnlyRootFilesystem: true
+#   runAsNonRoot: true
+#   runAsUser: 1000
 securityContext: {}
-  # capabilities:
-  #   drop:
-  #   - ALL
-  # readOnlyRootFilesystem: true
-  # runAsNonRoot: true
-  # runAsUser: 1000
 
+# Each instance sets its own, for example:
+# resources:
+#   limits:
+#     cpu: 100m
+#     memory: 128Mi
+#   requests:
+#     cpu: 100m
+#     memory: 128Mi
 resources: {}
-  # We usually recommend not to specify default resources and to leave this as a conscious
-  # choice for the user. This also increases chances charts run on environments with little
-  # resources, such as Minikube. If you do want to specify resources, uncomment the following
-  # lines, adjust them as necessary, and remove the curly braces after 'resources:'.
-  # limits:
-  #   cpu: 100m
-  #   memory: 128Mi
-  # requests:
-  #   cpu: 100m
-  #   memory: 128Mi
 
 nodeSelector: {}
 
@@ -128,11 +160,6 @@ topologySpreadConstraints:
     maxSkew: 2
     whenUnsatisfiable: ScheduleAnyway
     nodeTaintsPolicy: Honor
-
-externalSecrets:
-  # Whether to push secrets to external secrets manager or not
-  push:
-    enabled: true
 
 certificateIssuerRef:
   name: apps-ca-issuer

@@ -61,14 +61,10 @@ spec:
   {{- if .Values.auth.enabled }}
   authentication:
     {{- if eq .Values.auth.mode "password" }}
+    {{- $secret := include "dragonflydb.passwordSecret" . | fromYaml }}
     passwordFromSecret:
-      {{- with .Values.auth.password.existingSecret }}
-      name: {{ .name | quote }}
-      key: {{ .key | quote }}
-      {{- else }}
-      name: "{{ include "dragonflydb.fullname" . }}-password"
-      key: {{ .Values.auth.password.secretKey | quote }}
-      {{- end }}
+      name: {{ $secret.name | quote }}
+      key: {{ $secret.key | quote }}
 
     {{- else if eq .Values.auth.mode "tls" }}
     {{- if and .Values.tls.enabled .Values.auth.clientCaCertSecret }}

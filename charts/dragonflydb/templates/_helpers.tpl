@@ -77,3 +77,32 @@ Create the name of the service account to use
 {{- default "default" .Values.serviceAccount.name }}
 {{- end }}
 {{- end }}
+
+{{/*
+The Secret and key holding the password, for auth.mode password: the
+auth.password.existingSecret alias, credentials.existing, or the generated
+<fullname>-password. Read back with fromYaml by dragonflydb.yaml and the
+generated-credential templates.
+*/}}
+{{- define "dragonflydb.passwordSecret" -}}
+{{- with .Values.auth.password.existingSecret }}
+{{- if .name }}
+name: {{ .name | quote }}
+key: {{ .key | default "password" | quote }}
+generated: false
+{{- end }}
+{{- end }}
+{{- if not (dig "name" "" (.Values.auth.password.existingSecret | default dict)) }}
+{{- if eq .Values.credentials.mode "existing" }}
+name: {{ required "credentials.existing.secretName is required when credentials.mode is existing" .Values.credentials.existing.secretName | quote }}
+key: {{ .Values.credentials.existing.secretKey | default "password" | quote }}
+generated: false
+{{- else if eq .Values.credentials.mode "generated" }}
+name: {{ printf "%s-password" (include "dragonflydb.fullname" .) | quote }}
+key: "password"
+generated: true
+{{- else }}
+{{- fail (printf "credentials.mode must be generated or existing, not %q" .Values.credentials.mode) }}
+{{- end }}
+{{- end }}
+{{- end }}
