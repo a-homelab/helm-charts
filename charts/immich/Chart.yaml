@@ -1,0 +1,10 @@
+apiVersion: v2
+name: immich
+description: Immich photo and video library as separately scaled API, job-worker and machine-learning workloads, configured from values.
+type: application
+version: 0.1.0
+appVersion: v3.4.2
+dependencies:
+- name: common
+  version: 1.0.0-alpha.7
+  repository: oci://registry.benfu.me/helm

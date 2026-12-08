@@ -1,0 +1,145 @@
+{
+  "properties": {
+    "immich": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "config",
+        "configSecret",
+        "timeZone",
+        "securityHeaders",
+        "traces",
+        "trustedProxies",
+        "database",
+        "redis"
+      ],
+      "properties": {
+        "config": {
+          "description": "Immich's config file, rendered as JSON; Immich validates its own keys. Never holds secrets.",
+          "type": "object"
+        },
+        "configSecret": {
+          "description": "Existing Secret whose keys are dotted config paths written into the config file at pod start; empty for none.",
+          "type": "string",
+          "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+        },
+        "timeZone": {
+          "description": "IANA time zone for the server workloads; empty for UTC.",
+          "type": "string",
+          "pattern": "^([A-Za-z_+-]+(/[A-Za-z0-9_+-]+)*)?$"
+        },
+        "securityHeaders": {
+          "description": "Serve upstream's helmet security headers and CSP; requires HTTPS.",
+          "type": "boolean"
+        },
+        "traces": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "endpoint",
+            "sampleRatio"
+          ],
+          "properties": {
+            "endpoint": {
+              "description": "OTLP/HTTP base URL for traces; empty turns traces off.",
+              "type": "string",
+              "pattern": "^(https?://[^\\s,]+)?$"
+            },
+            "sampleRatio": {
+              "description": "Share of new traces kept, 0 to 1, as a string.",
+              "type": "string",
+              "pattern": "^(0(\\.[0-9]+)?|1(\\.0+)?)$"
+            }
+          }
+        },
+        "trustedProxies": {
+          "description": "proxy-addr names or CIDRs whose X-Forwarded-For Immich trusts.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^[^,\\s]+$"
+          }
+        },
+        "database": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "host",
+            "port",
+            "name",
+            "username",
+            "clientCertificateSecret",
+            "serverCAConfigMap"
+          ],
+          "properties": {
+            "host": {
+              "description": "PostgreSQL host; one of the server certificate's DNS names.",
+              "type": "string",
+              "pattern": "^[^/?#@:\\s]*$"
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "name": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_]+$"
+            },
+            "username": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_]+$"
+            },
+            "clientCertificateSecret": {
+              "description": "Existing Secret with tls.crt and tls.key for username.",
+              "type": "string"
+            },
+            "serverCAConfigMap": {
+              "description": "Existing ConfigMap whose ca.crt signs the server certificate.",
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "redis": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "host",
+            "port",
+            "passwordSecret"
+          ],
+          "properties": {
+            "host": {
+              "type": "string"
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "passwordSecret": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "key"
+              ],
+              "properties": {
+                "name": {
+                  "description": "Existing Secret with the Redis password; empty for none.",
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

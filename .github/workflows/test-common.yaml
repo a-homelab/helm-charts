@@ -36,6 +36,8 @@ jobs:
           helm package charts/common --destination charts/blocky/charts
           mkdir -p charts/recyclarr/charts
           helm package charts/common --destination charts/recyclarr/charts
+          mkdir -p charts/immich/charts
+          helm package charts/common --destination charts/immich/charts
       - name: Check generated schemas
         run: |-
           python scripts/common_schema.py charts/common --check
@@ -44,6 +46,7 @@ jobs:
           python scripts/common_schema.py charts/opencode --extensions charts/opencode/schema/extensions.json --check
           python scripts/common_schema.py charts/blocky --extensions charts/blocky/schema/extensions.json --check
           python scripts/common_schema.py charts/recyclarr --extensions charts/recyclarr/schema/extensions.json --check
+          python scripts/common_schema.py charts/immich --extensions charts/immich/schema/extensions.json --check
       - name: Verify pinned output schema snapshots
         if: startsWith(matrix.helm, 'v3.')
         run: python scripts/update_common_schemas.py --cache '${{ runner.temp }}/common-schema-sources' --check
@@ -55,6 +58,7 @@ jobs:
           helm lint charts/opencode --strict
           helm lint charts/blocky --strict
           helm lint charts/recyclarr --strict --set recyclarr.config='radarr: {}'
+          helm lint charts/immich --strict --set immich.database.host=db-rw --set immich.database.clientCertificateSecret=db-tls --set immich.redis.host=redis
           helm lint charts/postgresql --strict -f charts/postgresql/examples/existing.yaml
           helm lint charts/kafka --strict -f charts/kafka/examples/mimir.yaml
           helm lint charts/kafka --strict -f charts/kafka/examples/loki.yaml
@@ -62,9 +66,12 @@ jobs:
         # Helm 4 cannot verify plugins installed from a git repository.
         run: helm plugin install https://github.com/helm-unittest/helm-unittest.git --version v1.1.2 ${{ startsWith(matrix.helm, 'v4.') && '--verify=false' || '' }}
       - name: Run chart unit tests
-        run: helm unittest charts/common-tests charts/postgresql charts/kafka charts/blender charts/opencode charts/blocky charts/recyclarr
+        run: helm unittest charts/common-tests charts/postgresql charts/kafka charts/blender charts/opencode charts/blocky charts/recyclarr charts/immich charts/dragonflydb
       - name: Test chart scripts and schema tooling
         run: python -m pytest scripts/test_common.py charts/blender/tests charts/opencode/tests -q
+      - name: Test the Immich config renderer
+        # The runner image's Node.js; the script runs under the Immich server image's node.
+        run: node --test charts/immich/tests/
       - name: Validate PostgreSQL examples against pinned upstream CRDs
         run: python scripts/validate_postgresql_schemas.py --cache '${{ runner.temp }}/postgresql-schema-sources'
       - name: Validate Kafka examples against pinned upstream CRDs

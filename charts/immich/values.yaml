@@ -1,0 +1,633 @@
+# Immich (https://immich.app) as three workloads on the common library:
+#   main             the API worker (IMMICH_WORKERS_INCLUDE=api): web UI, REST
+#                    API, uploads and websockets. Every route points here.
+#   microservices    the job workers (IMMICH_WORKERS_EXCLUDE=api): thumbnails,
+#                    transcoding, metadata, library scans and Immich's own
+#                    database dumps. No Service traffic.
+#   machine-learning the model server the job workers call for smart search,
+#                    faces and OCR.
+# The two server workloads run the same image and share one PostgreSQL, one
+# Redis-compatible store and one media volume, which is what lets each run
+# several replicas (https://docs.immich.app/guides/scaling-immich).
+# Singleton work (nightly jobs, library watching, database dumps) takes a
+# PostgreSQL advisory lock at startup, so one replica runs each.
+
+# Settings that are Immich's, not Kubernetes'. Both server workloads read them.
+immich:
+  # Immich's system config, rendered as JSON and passed as IMMICH_CONFIG_FILE.
+  # Keys are Immich's: https://docs.immich.app/install/config-file. Omitted
+  # keys keep Immich's defaults. Immich then locks the admin settings page, so
+  # every setting changes through values. A change rolls both server
+  # workloads. Never put secrets here; use configSecret.
+  # machineLearning.urls defaults to this release's machine-learning Service
+  # (IMMICH_MACHINE_LEARNING_URL). Defaults for every key are in
+  # server/src/dtos/config.dto.ts at the image's tag. For example:
+  # config:
+  #   server:
+  #     externalDomain: https://photos.example.com
+  #   oauth:
+  #     enabled: true
+  #     issuerUrl: https://auth.example.com
+  #     autoLaunch: true
+  #   storageTemplate:
+  #     enabled: true
+  config: {}
+  # Name of an existing Secret in the release namespace whose keys are dotted
+  # paths into config, such as oauth.clientId and oauth.clientSecret. An init
+  # container writes each value into the config file at pod start. Empty
+  # mounts no Secret. Pods read it only at start: restart them after a change,
+  # or let Reloader do it (README.md, "Secrets").
+  configSecret: ""
+  # IANA time zone for both server workloads (TZ), such as America/Chicago.
+  # Immich renders storage-template dates and runs its cron settings (the
+  # database dump at 02:00, nightly tasks at 00:00) in this zone. Empty means
+  # UTC.
+  timeZone: ""
+  # Send upstream's security headers and Content-Security-Policy from the
+  # image's server/helmet.json (IMMICH_HELMET_FILE=true). The policy upgrades
+  # every request to HTTPS, so turn it off only for an instance served over
+  # plain HTTP. A custom map style or theme CSS loading from another origin
+  # needs its own helmet file instead.
+  securityHeaders: true
+  # OpenTelemetry traces from both server workloads. IMMICH_TELEMETRY_INCLUDE
+  # starts the OpenTelemetry Node SDK, which Immich builds with no trace
+  # exporter (server/src/repositories/telemetry.repository.ts, v3.4.2), so the
+  # SDK falls back to OTLP at localhost:4318. Empty endpoint turns traces off
+  # (OTEL_TRACES_EXPORTER=none); otherwise spans go to this OTLP/HTTP base URL,
+  # such as http://collector:4318, sampled at sampleRatio of new traces.
+  traces:
+    endpoint: ""
+    sampleRatio: "0.1"
+  # Proxies whose X-Forwarded-For Immich trusts, for client addresses in logs,
+  # sessions and rate limits. Names (loopback, linklocal, uniquelocal) or CIDRs,
+  # as proxy-addr reads them. Immich's own default omits loopback, which is
+  # where an Istio sidecar delivers requests from, and IPv4 private ranges,
+  # where a Gateway's pods live. Add the pod CIDR when traffic arrives through
+  # an in-cluster Gateway.
+  trustedProxies:
+    - loopback
+    - linklocal
+    - uniquelocal
+  # PostgreSQL with the VectorChord extension. Immich logs in as username with
+  # a client certificate over TLS and checks the server certificate's chain
+  # and name (sslmode=verify-full). pg-connection-string reads the files once,
+  # at startup, so a renewed certificate takes effect at the next restart.
+  database:
+    # Required. Must be one of the server certificate's DNS names, such as the
+    # postgresql chart's <cluster>-rw.
+    host: ""
+    port: 5432
+    # Database name. Created by the database operator, not by Immich.
+    name: immich
+    # Role Immich logs in as: the client certificate's common name. Immich
+    # creates its trusted extensions as this role, so it must own the database.
+    username: immich
+    # Required. Existing Secret with tls.crt and tls.key for username, such as
+    # the postgresql chart's <cluster>-client-user-tls.
+    clientCertificateSecret: ""
+    # Existing ConfigMap whose ca.crt key holds the CA that signs the server
+    # certificate. The default is trust-manager's estate root bundle.
+    serverCAConfigMap: homelab-root-ca
+  # Redis-compatible store for the BullMQ job queues and the socket.io adapter
+  # that relays websocket events between replicas.
+  redis:
+    # Required. Service name or address.
+    host: ""
+    port: 6379
+    # Existing Secret with the password, read through REDIS_PASSWORD_FILE.
+    # Empty name connects without a password. key names the Secret key that
+    # holds it. Immich reads the file at startup only.
+    passwordSecret:
+      name: ""
+      key: password
+
+appResources:
+  pvc:
+    # Mounted at /data (IMMICH_MEDIA_LOCATION) in both server workloads:
+    # originals (upload/, library/), profile pictures, encoded video and
+    # Immich's database dumps (backups/). Every replica mounts it, so it needs
+    # ReadWriteMany storage, such as CephFS. Kept when the release or the
+    # Application is deleted, because it holds the only copy of the photos.
+    library:
+      metadata:
+        annotations:
+          helm.sh/resource-policy: keep
+          argocd.argoproj.io/sync-options: Prune=false,Delete=false
+      spec:
+        accessModes:
+          - ReadWriteMany
+        resources:
+          requests:
+            storage: 100Gi
+    # Mounted at /data/thumbs: thumbnails and previews, which the timeline
+    # reads constantly, so they can live on faster storage than the library.
+    # Regenerable from the originals (Jobs > Generate Thumbnails). Disable it to
+    # keep thumbnails in the library volume.
+    thumbs:
+      enabled: true
+      metadata:
+        annotations:
+          helm.sh/resource-policy: keep
+          argocd.argoproj.io/sync-options: Prune=false,Delete=false
+      spec:
+        accessModes:
+          - ReadWriteMany
+        resources:
+          requests:
+            storage: 20Gi
+
+  configMap:
+    # The config template and the script that renders it. Only the
+    # render-config init container mounts it.
+    config:
+      tpl: true
+      data:
+        immich.json: '{{ toJson .Values.immich.config }}'
+      files:
+        render-config.mjs:
+          file: files/render-config.mjs
+    # Environment both server workloads load, so they cannot disagree on
+    # where the data lives. Paths point at the mounts in components.main.
+    # Reference: https://docs.immich.app/install/environment-variables
+    #   IMMICH_MEDIA_LOCATION     stated: Immich otherwise picks between /data
+    #                             and /usr/src/app/upload by which exists, and
+    #                             rewrites paths in the database when that
+    #                             answer changes.
+    #   IMMICH_LOG_FORMAT         json, for the cluster's log pipeline.
+    #   IMMICH_TELEMETRY_INCLUDE  all: the Prometheus endpoints on 8081 and
+    #                             8082 stay closed without it, and the
+    #                             microservices probes use 8082.
+    #   DB_VECTOR_EXTENSION       stated so a database without VectorChord
+    #                             fails at startup instead of falling back to
+    #                             pgvector.
+    server-env:
+      tpl: true
+      data:
+        IMMICH_CONFIG_FILE: /run/immich-config/immich.json
+        IMMICH_MEDIA_LOCATION: /data
+        IMMICH_LOG_FORMAT: json
+        TZ: '{{ .Values.immich.timeZone }}'
+        IMMICH_HELMET_FILE: '{{ .Values.immich.securityHeaders }}'
+        IMMICH_TELEMETRY_INCLUDE: all
+        OTEL_TRACES_EXPORTER: '{{ if .Values.immich.traces.endpoint }}otlp{{ else }}none{{ end }}'
+        OTEL_EXPORTER_OTLP_ENDPOINT: '{{ .Values.immich.traces.endpoint }}'
+        OTEL_TRACES_SAMPLER: parentbased_traceidratio
+        OTEL_TRACES_SAMPLER_ARG: '{{ .Values.immich.traces.sampleRatio }}'
+        IMMICH_TRUSTED_PROXIES: '{{ join "," .Values.immich.trustedProxies }}'
+        IMMICH_MACHINE_LEARNING_URL: 'http://{{ include "common.ref.serviceHost" (list . "machine-learning" "main") }}:3003'
+        DB_URL: >-
+          postgresql://{{ .Values.immich.database.username }}@{{ required "immich.database.host is required" .Values.immich.database.host }}:{{ .Values.immich.database.port }}/{{ .Values.immich.database.name }}?sslmode=verify-full&sslrootcert=/etc/immich/database-ca/ca.crt&sslcert=/etc/immich/database-client/tls.crt&sslkey=/etc/immich/database-client/tls.key
+        DB_VECTOR_EXTENSION: vectorchord
+        REDIS_HOSTNAME: '{{ required "immich.redis.host is required" .Values.immich.redis.host }}'
+        REDIS_PORT: '{{ .Values.immich.redis.port }}'
+        REDIS_PASSWORD_FILE: '{{ if .Values.immich.redis.passwordSecret.name }}/run/secrets/immich-redis/password{{ end }}'
+
+# Inherited by every component; each component's values merge over these.
+defaults:
+  containerDefaults:
+    # Upstream's rootless setup runs both images as 1000:1000
+    # (docker/docker-compose.rootless.yml, v3.4.2). Every writable path is a
+    # volume, so the root filesystem stays read-only.
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+      readOnlyRootFilesystem: true
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+          - ALL
+      seccompProfile:
+        type: RuntimeDefault
+  pod:
+    automountServiceAccountToken: false
+    # OnRootMismatch: a recursive chown of a large photo library on every
+    # start would take hours.
+    securityContext:
+      fsGroup: 1000
+      fsGroupChangePolicy: OnRootMismatch
+  deployment:
+    # maxUnavailable 0: a rollout adds a ready pod before it removes one.
+    strategy:
+      type: RollingUpdate
+      rollingUpdate:
+        maxUnavailable: 0
+        maxSurge: 1
+  # One pod of each workload at a time through drains. AlwaysAllow lets a
+  # drain evict a pod that is running but not ready, such as one in a crash
+  # loop, instead of waiting on it.
+  pdb:
+    enabled: true
+    maxUnavailable: 1
+    unhealthyPodEvictionPolicy: AlwaysAllow
+  # Workload manifest overrides: these annotations go on the Deployment
+  # only, not on every resource of the component.
+  overrides:
+    metadata:
+      annotations:
+        # kube-linter's check looks only for pod anti-affinity; each
+        # component's topologySpreadConstraints already place one replica per
+        # node.
+        ignore-check.kube-linter.io/no-anti-affinity: replicas spread one per node by topologySpreadConstraints
+
+components:
+  main:
+    kind: Deployment
+    # Two, so a node loss or drain leaves the API up. Upstream runs any number
+    # of API instances against shared PostgreSQL and Redis.
+    deployment:
+      replicas: 2
+    # Reloader restarts the pods when a Secret they read only at startup
+    # changes: the config secrets, the database client certificate and the
+    # Redis password. Names that are not set drop out of the list.
+    overrides:
+      metadata:
+        annotations:
+          secret.reloader.stakater.com/reload: '{{ without (list .Values.immich.configSecret .Values.immich.database.clientCertificateSecret .Values.immich.redis.passwordSecret.name) "" | join "," }}'
+    container:
+      # The tag defaults to appVersion.
+      image:
+        repository: ghcr.io/immich-app/immich-server
+      env:
+        IMMICH_WORKERS_INCLUDE: api
+      envFrom:
+        server-env:
+          configMapRef:
+            ref: server-env
+      # IMMICH_PORT's and IMMICH_API_METRICS_PORT's defaults.
+      ports:
+        http:
+          port: 2283
+        metrics:
+          port: 8081
+      # Not tuned until measured. Uploads stream to disk, so the API's memory
+      # does not scale with file size.
+      resources:
+        requests:
+          cpu: 250m
+          memory: 512Mi
+        limits:
+          memory: 2Gi
+      # The first start of a new release runs its migrations under a
+      # PostgreSQL lock before the API listens; startup allows ten minutes.
+      probes:
+        startup:
+          httpGet:
+            path: /api/server/ping
+            port: http
+          periodSeconds: 5
+          failureThreshold: 120
+        readiness:
+          httpGet:
+            path: /api/server/ping
+            port: http
+          periodSeconds: 10
+          timeoutSeconds: 3
+        liveness:
+          httpGet:
+            path: /api/server/ping
+            port: http
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 6
+      volumeMounts: &serverMounts
+        library:
+          name: library
+          mountPath: /data
+        thumbs:
+          name: thumbs
+          mountPath: /data/thumbs
+          enabled: '{{ .Values.appResources.pvc.thumbs.enabled }}'
+        rendered-config:
+          name: rendered-config
+          mountPath: /run/immich-config
+          readOnly: true
+        database-client:
+          name: database-client
+          mountPath: /etc/immich/database-client
+          readOnly: true
+        database-ca:
+          name: database-ca
+          mountPath: /etc/immich/database-ca
+          readOnly: true
+        redis-password:
+          name: redis-password
+          mountPath: /run/secrets/immich-redis
+          readOnly: true
+          enabled: '{{ ne .Values.immich.redis.passwordSecret.name "" }}'
+        tmp:
+          name: tmp
+          mountPath: /tmp
+    initContainers:
+      # Writes /run/immich-config/immich.json from the config template and
+      # configSecret. Runs the server image, which ships node.
+      render-config:
+        command:
+          - node
+          - /opt/immich-config/render-config.mjs
+          - /opt/immich-config/immich.json
+          - /run/secrets/immich-config
+          - /run/immich-config/immich.json
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            memory: 128Mi
+        volumeMounts: &renderConfigMounts
+          config:
+            name: config
+            mountPath: /opt/immich-config
+            readOnly: true
+          config-secret:
+            name: config-secret
+            mountPath: /run/secrets/immich-config
+            readOnly: true
+            enabled: '{{ ne .Values.immich.configSecret "" }}'
+          rendered-config:
+            name: rendered-config
+            mountPath: /run/immich-config
+    pod:
+      annotations:
+        checksum/config: '{{ include "common.checksum.configMap" (list . "config") }}'
+        checksum/server-env: '{{ include "common.checksum.configMap" (list . "server-env") }}'
+      volumes: &serverVolumes
+        library:
+          persistentVolumeClaim:
+            claimName: '{{ include "common.ref" (list . "pvc" "library") }}'
+        thumbs:
+          enabled: '{{ .Values.appResources.pvc.thumbs.enabled }}'
+          persistentVolumeClaim:
+            claimName: '{{ include "common.ref" (list . "pvc" "thumbs") }}'
+        config:
+          configMap:
+            ref: config
+        config-secret:
+          enabled: '{{ ne .Values.immich.configSecret "" }}'
+          secret:
+            secretName: '{{ .Values.immich.configSecret }}'
+            defaultMode: 288
+        # Holds the client secret once rendered, so it never touches a disk.
+        rendered-config:
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        # 0440 with fsGroup: libpq (pg_dump, for Immich's database dumps)
+        # refuses a key that others can read.
+        database-client:
+          secret:
+            secretName: '{{ required "immich.database.clientCertificateSecret is required" .Values.immich.database.clientCertificateSecret }}'
+            defaultMode: 288
+        database-ca:
+          configMap:
+            name: '{{ .Values.immich.database.serverCAConfigMap }}'
+        redis-password:
+          enabled: '{{ ne .Values.immich.redis.passwordSecret.name "" }}'
+          secret:
+            secretName: '{{ .Values.immich.redis.passwordSecret.name }}'
+            defaultMode: 288
+            items:
+              - key: '{{ .Values.immich.redis.passwordSecret.key }}'
+                path: password
+        # ffmpeg, sharp and exiftool write scratch files here.
+        tmp:
+          emptyDir:
+            sizeLimit: 4Gi
+      # One replica per node, so a node loss takes one. In overrides because
+      # only they are templated, and the selector names the release.
+      # pod-template-hash scopes the count to one ReplicaSet, so a rollout does
+      # not count the pods it is replacing.
+      overrides:
+        topologySpreadConstraints:
+          - maxSkew: 1
+            topologyKey: kubernetes.io/hostname
+            whenUnsatisfiable: DoNotSchedule
+            nodeTaintsPolicy: Honor
+            matchLabelKeys:
+              - pod-template-hash
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: '{{ include "common.name" . }}'
+                app.kubernetes.io/instance: '{{ .Release.Name }}'
+                app.kubernetes.io/component: main
+    # One Service for the route (http) and the ServiceMonitor (metrics).
+    services:
+      main:
+        ports:
+          http: {}
+          metrics: {}
+    # Prometheus Operator ServiceMonitors; they need its CRDs installed.
+    serviceMonitors:
+      main:
+        service: main
+        endpoints:
+          metrics:
+            path: /metrics
+    # Off by default: an instance names its Gateway and hostname. Uploads are
+    # one request per asset (no chunking in v3.4.2) and the websocket stays
+    # open, so neither may time out.
+    routes:
+      main:
+        enabled: false
+        rules:
+          - timeouts:
+              request: 0s
+              backendRequest: 0s
+            backendRefs:
+              - port: 2283
+
+  microservices:
+    kind: Deployment
+    # Two, so jobs keep running through a node loss. Each replica runs every
+    # queue at the job concurrency in immich.config, so two double the total.
+    deployment:
+      replicas: 2
+    overrides:
+      metadata:
+        annotations:
+          secret.reloader.stakater.com/reload: '{{ without (list .Values.immich.configSecret .Values.immich.database.clientCertificateSecret .Values.immich.redis.passwordSecret.name) "" | join "," }}'
+    container:
+      image:
+        repository: ghcr.io/immich-app/immich-server
+      env:
+        IMMICH_WORKERS_EXCLUDE: api
+      envFrom:
+        server-env:
+          configMapRef:
+            ref: server-env
+      # IMMICH_MICROSERVICES_METRICS_PORT's default.
+      ports:
+        metrics:
+          port: 8082
+      # Not tuned until measured. Transcoding and RAW thumbnails are the peaks;
+      # the job concurrency settings in immich.config bound them. The CPU limit
+      # is upstream's recommended four cores (docs/install/requirements): ffmpeg
+      # (ffmpeg.threads 0) and sharp otherwise size themselves to every core on
+      # the node. start.sh reads the limit as CPU_CORES.
+      resources:
+        requests:
+          cpu: "1"
+          memory: 1Gi
+        limits:
+          cpu: "4"
+          memory: 4Gi
+      # Without the API worker the process serves only metrics, which open
+      # once telemetry starts (image healthcheck skips this worker entirely).
+      probes:
+        startup:
+          httpGet:
+            path: /metrics
+            port: metrics
+          periodSeconds: 5
+          failureThreshold: 120
+        liveness:
+          httpGet:
+            path: /metrics
+            port: metrics
+          periodSeconds: 20
+          timeoutSeconds: 5
+          failureThreshold: 6
+      volumeMounts: *serverMounts
+    initContainers:
+      render-config:
+        command:
+          - node
+          - /opt/immich-config/render-config.mjs
+          - /opt/immich-config/immich.json
+          - /run/secrets/immich-config
+          - /run/immich-config/immich.json
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            memory: 128Mi
+        volumeMounts: *renderConfigMounts
+    pod:
+      annotations:
+        checksum/config: '{{ include "common.checksum.configMap" (list . "config") }}'
+        checksum/server-env: '{{ include "common.checksum.configMap" (list . "server-env") }}'
+      volumes: *serverVolumes
+      overrides:
+        topologySpreadConstraints:
+          - maxSkew: 1
+            topologyKey: kubernetes.io/hostname
+            whenUnsatisfiable: DoNotSchedule
+            nodeTaintsPolicy: Honor
+            matchLabelKeys:
+              - pod-template-hash
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: '{{ include "common.name" . }}'
+                app.kubernetes.io/instance: '{{ .Release.Name }}'
+                app.kubernetes.io/component: microservices
+    # Metrics only; nothing else calls the job workers.
+    services:
+      main:
+        ports:
+          metrics: {}
+    serviceMonitors:
+      main:
+        service: main
+        endpoints:
+          metrics:
+            path: /metrics
+
+  # Stateless: each replica downloads its models into /cache on first use. The
+  # job workers send each request to the Service, so replicas share the load.
+  machine-learning:
+    kind: Deployment
+    # Two, so smart search and face jobs survive a node loss.
+    deployment:
+      replicas: 2
+    container:
+      # The tag defaults to appVersion, the CPU build. Hardware builds append a
+      # suffix, such as '{{ .Chart.AppVersion }}-cuda'; see
+      # https://docs.immich.app/features/ml-hardware-acceleration.
+      image:
+        repository: ghcr.io/immich-app/immich-machine-learning
+      env:
+        # After five idle minutes (upstream default) the worker process exits
+        # and restarts, freeing every model; stated because the memory request
+        # below assumes it. Models in MACHINE_LEARNING_PRELOAD__* load again on
+        # restart.
+        MACHINE_LEARNING_MODEL_TTL: "300"
+        # The newer model exports, which upstream's compose files select
+        # (docker/docker-compose.yml, v3.4.2); the image default is main.
+        MACHINE_LEARNING_MODEL_REVISION: v2
+        # The request thread pool defaults to the node's core count, which
+        # ignores the CPU limit below; match it instead.
+        MACHINE_LEARNING_REQUEST_THREADS: "4"
+      # IMMICH_PORT's default in this image; IMMICH_MACHINE_LEARNING_URL
+      # names it.
+      ports:
+        http:
+          port: 3003
+      # Not tuned until measured. The default models (CLIP ViT-B-32__openai,
+      # buffalo_l, PP-OCRv5_mobile) take about 2-3Gi once loaded; a larger CLIP
+      # model needs more (memory column in
+      # https://docs.immich.app/features/searching).
+      resources:
+        requests:
+          cpu: 500m
+          memory: 2Gi
+        limits:
+          cpu: "4"
+          memory: 6Gi
+      # A model downloads and loads on its first request, not at startup, so
+      # the probes only see the HTTP server.
+      probes:
+        startup:
+          httpGet:
+            path: /ping
+            port: http
+          periodSeconds: 5
+          failureThreshold: 60
+        readiness:
+          httpGet:
+            path: /ping
+            port: http
+          periodSeconds: 10
+          timeoutSeconds: 3
+        liveness:
+          httpGet:
+            path: /ping
+            port: http
+          periodSeconds: 20
+          timeoutSeconds: 5
+          failureThreshold: 6
+      volumeMounts:
+        cache:
+          name: cache
+          mountPath: /cache
+        tmp:
+          name: tmp
+          mountPath: /tmp
+    pod:
+      volumes:
+        # Models from Hugging Face and the CUDA JIT cache (HF_HOME and
+        # CUDA_CACHE_PATH sit under /cache in the image).
+        cache:
+          emptyDir:
+            sizeLimit: 20Gi
+        tmp:
+          emptyDir:
+            sizeLimit: 1Gi
+      overrides:
+        topologySpreadConstraints:
+          - maxSkew: 1
+            topologyKey: kubernetes.io/hostname
+            whenUnsatisfiable: DoNotSchedule
+            nodeTaintsPolicy: Honor
+            matchLabelKeys:
+              - pod-template-hash
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: '{{ include "common.name" . }}'
+                app.kubernetes.io/instance: '{{ .Release.Name }}'
+                app.kubernetes.io/component: machine-learning
+    # The job workers' only way in; IMMICH_MACHINE_LEARNING_URL points here.
+    services:
+      main:
+        ports:
+          http: {}

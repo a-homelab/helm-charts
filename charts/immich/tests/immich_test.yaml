@@ -1,0 +1,498 @@
+suite: immich workloads, wiring and validation
+templates:
+  - templates/all.yaml
+release:
+  name: immich
+  namespace: photos
+set:
+  immich:
+    database:
+      host: photos-db-rw
+      clientCertificateSecret: photos-db-client-user-tls
+    redis:
+      host: photos-redis
+tests:
+  - it: runs the API and the job workers as separate, replicated workloads
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: IMMICH_WORKERS_INCLUDE
+              value: api
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: main
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: IMMICH_WORKERS_EXCLUDE
+              value: api
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: microservices
+      - equal:
+          path: spec.replicas
+          value: 2
+        documentSelector:
+          path: kind
+          value: Deployment
+          matchMany: true
+      - equal:
+          path: spec.strategy.rollingUpdate.maxUnavailable
+          value: 0
+        documentSelector:
+          path: kind
+          value: Deployment
+          matchMany: true
+      - equal:
+          path: spec.maxUnavailable
+          value: 1
+        documentSelector:
+          path: kind
+          value: PodDisruptionBudget
+          matchMany: true
+      - equal:
+          path: spec.unhealthyPodEvictionPolicy
+          value: AlwaysAllow
+        documentSelector:
+          path: kind
+          value: PodDisruptionBudget
+          matchMany: true
+
+  - it: spreads each workload across nodes with a selector that matches only its own pods
+    asserts:
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].labelSelector.matchLabels["app.kubernetes.io/component"]
+          value: microservices
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: microservices
+      - equal:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: microservices
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: microservices
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].labelSelector.matchLabels["app.kubernetes.io/component"]
+          value: machine-learning
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: machine-learning
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].matchLabelKeys
+          value:
+            - pod-template-hash
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: main
+
+  - it: connects to PostgreSQL by client certificate with full server verification
+    asserts:
+      - equal:
+          path: data.DB_URL
+          value: postgresql://immich@photos-db-rw:5432/immich?sslmode=verify-full&sslrootcert=/etc/immich/database-ca/ca.crt&sslcert=/etc/immich/database-client/tls.crt&sslkey=/etc/immich/database-client/tls.key
+        documentSelector:
+          path: metadata.name
+          value: immich-server-env
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: database-client
+            secret:
+              secretName: photos-db-client-user-tls
+              defaultMode: 288
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: microservices
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: database-ca
+            mountPath: /etc/immich/database-ca
+            readOnly: true
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: main
+
+  - it: points both server workloads at one environment, media location and model server
+    asserts:
+      - equal:
+          path: data.IMMICH_MEDIA_LOCATION
+          value: /data
+        documentSelector:
+          path: metadata.name
+          value: immich-server-env
+      - equal:
+          path: data.IMMICH_MACHINE_LEARNING_URL
+          value: http://immich-machine-learning.photos.svc:3003
+        documentSelector:
+          path: metadata.name
+          value: immich-server-env
+      - equal:
+          path: data.IMMICH_CONFIG_FILE
+          value: /run/immich-config/immich.json
+        documentSelector:
+          path: metadata.name
+          value: immich-server-env
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - configMapRef:
+                name: immich-server-env
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: main
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - configMapRef:
+                name: immich-server-env
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: microservices
+      - notExists:
+          path: spec.template.spec.containers[0].envFrom
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: machine-learning
+
+  - it: renders immich.config as the config template and rolls the server pods when it changes
+    set:
+      immich:
+        config:
+          oauth:
+            enabled: true
+            issuerUrl: https://auth.example.com
+    asserts:
+      - equal:
+          path: data["immich.json"]
+          value: '{"oauth":{"enabled":true,"issuerUrl":"https://auth.example.com"}}'
+        documentSelector:
+          path: metadata.name
+          value: immich-config
+      - exists:
+          path: spec.template.metadata.annotations["checksum/config"]
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: microservices
+
+  - it: mounts the config Secret only in the init container that writes it into the file
+    set:
+      immich:
+        configSecret: photos-oidc
+    asserts:
+      - contains:
+          path: spec.template.spec.initContainers[0].volumeMounts
+          content:
+            name: config-secret
+            mountPath: /run/secrets/immich-config
+            readOnly: true
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: main
+      - notContains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: config-secret
+            mountPath: /run/secrets/immich-config
+            readOnly: true
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: main
+      - equal:
+          path: metadata.annotations["secret.reloader.stakater.com/reload"]
+          value: photos-oidc,photos-db-client-user-tls
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: microservices
+
+  - it: leaves out the config Secret and Redis password when none is named
+    asserts:
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: config-secret
+          any: true
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: main
+      - equal:
+          path: data.REDIS_PASSWORD_FILE
+          value: ""
+        documentSelector:
+          path: metadata.name
+          value: immich-server-env
+      - equal:
+          path: metadata.annotations["secret.reloader.stakater.com/reload"]
+          value: photos-db-client-user-tls
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: main
+
+  - it: reads the Redis password from a file in the named Secret
+    set:
+      immich:
+        redis:
+          passwordSecret:
+            name: photos-redis-auth
+            key: redis-password
+    asserts:
+      - equal:
+          path: data.REDIS_PASSWORD_FILE
+          value: /run/secrets/immich-redis/password
+        documentSelector:
+          path: metadata.name
+          value: immich-server-env
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: redis-password
+            secret:
+              secretName: photos-redis-auth
+              defaultMode: 288
+              items:
+                - key: redis-password
+                  path: password
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: microservices
+
+  - it: keeps thumbnails in their own claim, or in the library when that claim is disabled
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: thumbs
+            mountPath: /data/thumbs
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: main
+      - equal:
+          path: spec.accessModes
+          value:
+            - ReadWriteMany
+        documentSelector:
+          path: metadata.name
+          value: immich-library
+      - equal:
+          path: metadata.annotations["helm.sh/resource-policy"]
+          value: keep
+        documentSelector:
+          path: metadata.name
+          value: immich-library
+
+  - it: drops the thumbnail claim and its mounts together
+    set:
+      appResources:
+        pvc:
+          thumbs:
+            enabled: false
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: thumbs
+          any: true
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: microservices
+      - containsDocument:
+          kind: PersistentVolumeClaim
+          apiVersion: v1
+          name: immich-thumbs
+        not: true
+
+  - it: runs every container as 1000:1000 with a read-only root filesystem
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext.readOnlyRootFilesystem
+          value: true
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: main
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.runAsUser
+          value: 1000
+        documentSelector:
+          path: kind
+          value: Deployment
+          matchMany: true
+      - equal:
+          path: spec.template.spec.securityContext.fsGroupChangePolicy
+          value: OnRootMismatch
+        documentSelector:
+          path: kind
+          value: Deployment
+          matchMany: true
+
+  - it: renders no route until an instance enables one, and then never times out uploads
+    set:
+      components:
+        main:
+          routes:
+            main:
+              enabled: true
+              hostnames:
+                - photos.example.com
+              parentRefs:
+                edge:
+                  name: edge
+                  namespace: gateways
+    asserts:
+      - equal:
+          path: spec.rules[0].timeouts
+          value:
+            request: 0s
+            backendRequest: 0s
+        documentSelector:
+          path: kind
+          value: HTTPRoute
+      - equal:
+          path: spec.rules[0].backendRefs[0].name
+          value: immich
+        documentSelector:
+          path: kind
+          value: HTTPRoute
+
+  - it: fails without a database host
+    set:
+      immich:
+        database:
+          host: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: immich.database.host is required
+
+  - it: fails without a database client certificate
+    set:
+      immich:
+        database:
+          clientCertificateSecret: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: immich.database.clientCertificateSecret is required
+
+  - it: rejects unknown immich keys
+    set:
+      immich:
+        databaseUrl: postgres://x
+    asserts:
+      - failedTemplate:
+          errorPattern: databaseUrl
+
+  - it: serves upstream's security headers and runs in UTC unless told otherwise
+    asserts:
+      - equal:
+          path: data.IMMICH_HELMET_FILE
+          value: "true"
+        documentSelector:
+          path: metadata.name
+          value: immich-server-env
+      - equal:
+          path: data.TZ
+          value: ""
+        documentSelector:
+          path: metadata.name
+          value: immich-server-env
+
+  - it: sets the time zone and can turn the security headers off
+    set:
+      immich:
+        timeZone: America/Chicago
+        securityHeaders: false
+    asserts:
+      - equal:
+          path: data.TZ
+          value: America/Chicago
+        documentSelector:
+          path: metadata.name
+          value: immich-server-env
+      - equal:
+          path: data.IMMICH_HELMET_FILE
+          value: "false"
+        documentSelector:
+          path: metadata.name
+          value: immich-server-env
+
+  - it: downloads upstream's v2 model exports
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MACHINE_LEARNING_MODEL_REVISION
+            value: v2
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: machine-learning
+
+  - it: rejects a time zone that is not an IANA name
+    set:
+      immich:
+        timeZone: "Central Time"
+    asserts:
+      - failedTemplate:
+          errorPattern: timeZone
+
+  - it: caps the job workers and machine learning at four cores, and sizes ML's thread pool to match
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.cpu
+          value: "4"
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: microservices
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.cpu
+          value: "4"
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: machine-learning
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MACHINE_LEARNING_REQUEST_THREADS
+            value: "4"
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: machine-learning
+      - notExists:
+          path: spec.template.spec.containers[0].resources.limits.cpu
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: main
+
+  - it: turns traces off unless an OTLP endpoint is set
+    asserts:
+      - equal:
+          path: data.OTEL_TRACES_EXPORTER
+          value: none
+        documentSelector:
+          path: metadata.name
+          value: immich-server-env
+
+  - it: sends sampled traces to the OTLP endpoint
+    set:
+      immich:
+        traces:
+          endpoint: http://collector.monitoring.svc:4318
+          sampleRatio: "0.25"
+    asserts:
+      - equal:
+          path: data.OTEL_TRACES_EXPORTER
+          value: otlp
+        documentSelector:
+          path: metadata.name
+          value: immich-server-env
+      - equal:
+          path: data.OTEL_EXPORTER_OTLP_ENDPOINT
+          value: http://collector.monitoring.svc:4318
+        documentSelector:
+          path: metadata.name
+          value: immich-server-env
+      - equal:
+          path: data.OTEL_TRACES_SAMPLER_ARG
+          value: "0.25"
+        documentSelector:
+          path: metadata.name
+          value: immich-server-env
