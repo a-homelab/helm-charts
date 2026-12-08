@@ -20,12 +20,18 @@ sources:
     title: Review of the PostgreSQL chart refactor (0.7.1)
     resource: ../../charts/postgresql/templates/
     author: human:ben
+  - id: dragonflydb-review
+    title: Review of the dragonflydb credentials change (0.3.0)
+    resource: https://github.com/a-homelab/helm-charts/pull/7
+    author: human:ben
 generated:
   by: claude-code/claude-opus-5-5
-  at: 2026-11-06T20:45:00Z
+  at: 2026-12-08T22:01:14Z
 ---
 
-# Rule
+# Readable templates
+
+## Rule
 
 Open any template and you should see the resource it renders. Readability
 takes priority over brevity and over any rule about which functions are used.
@@ -38,7 +44,7 @@ Scope: charts with their own templates, such as `charts/postgresql`. Charts on
 the common library render through `{{- include "common.all" . -}}`, and
 `charts/common` is shared code by definition.
 
-# Why
+## Why
 
 Helm's own scaffold and Bitnami's charts have the same shape: the template goes
 straight to `apiVersion`, optional blocks are guarded where they appear, and
@@ -47,12 +53,14 @@ sets formatting rules but does not state where logic belongs, so the
 placement rule here is this repository's own, stricter reading of that
 shape.[^helm-templates][^postgresql-review]
 
-# Before the YAML
+## Before the YAML
 
 At most these may come before `apiVersion`:
 
 - A guard or `range` that decides whether, or how many times, the resource
-  renders.
+  renders. Write the guard as a condition on values, so the first line says
+  when the resource exists. An `include` in a guard is allowed only when the
+  check needs a loop ([Helpers](helpers.md)).
 - One `include` of a validation helper.
 - One alias for a value the file uses throughout, such as
   `{{- $name := include "postgresql.fullname" . }}`.
@@ -66,7 +74,7 @@ Variables that exist for a single block belong inside that block. A variable
 that only feeds one key, such as a list serialized into a single string, is
 usually clearer written out as the string it renders.
 
-# Where logic goes
+## Where logic goes
 
 | You have | Put it |
 | --- | --- |
@@ -74,6 +82,7 @@ usually clearer written out as the string it renders.
 | A value with a default | A pipeline on the key |
 | An optional user map or list | `with` and `toYaml` around the key |
 | A value only one block needs | A variable directly above the key |
+| A choice between sources for one key | An `if` and `else if` chain beside the key[^dragonflydb-review] |
 | Logic that two or more templates need | A [helper](helpers.md) |
 | A check across several values | A [validation](validation.md) helper |
 
@@ -81,7 +90,7 @@ usually clearer written out as the string it renders.
 when they are the clearest tool. Judge the shape of the file, not a count of
 function calls.
 
-# Examples
+## Examples
 
 Do not assemble the spec in Go maps. The reader has to run the code to learn
 what the resource contains:
@@ -117,7 +126,7 @@ A variable that one block needs sits inside that block:
       annotations:
 ```
 
-# One resource per file
+## One resource per file
 
 Helm's guide puts each resource in its own file.[^helm-templates] This
 repository follows it without exceptions: each template renders one kind of
@@ -135,3 +144,9 @@ resource, so its file name tells the reader what it holds.
 its templates still render more than one kind: `credentials.yaml`,
 `issuer-client-ca-selfsigned.yaml`, `issuer-client-ca.yaml` and
 `recovery-secretstore.yaml`. Split them at that chart's next change.
+
+[^helm-scaffold]: helm create scaffold (defaultDeployment)
+[^bitnami-nginx]: Bitnami nginx chart, deployment template
+[^helm-templates]: Helm best practices, Templates
+[^postgresql-review]: Review of the PostgreSQL chart refactor (0.7.1)
+[^dragonflydb-review]: Review of the dragonflydb credentials change (0.3.0)

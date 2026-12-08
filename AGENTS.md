@@ -6,9 +6,17 @@ most of them from this repository's `HEAD`, so a merge to `main` deploys them.
 
 ## Chart authoring
 
-Before writing or changing a template, read [docs/index.md](docs/index.md): an
-Open Knowledge Format bundle with the template authoring rules. The common
-library's contract is in [charts/common/README.md](charts/common/README.md).
+Before writing or changing a chart's templates, its `values.yaml` or its tests,
+load the [helm-templates skill](.agents/skills/helm-templates/SKILL.md) and read
+the pages it names in [docs/index.md](docs/index.md), an Open Knowledge Format
+bundle with the authoring rules. Work through the skill's checklist before you
+finish. The common library's contract is in
+[charts/common/README.md](charts/common/README.md).
+
+gitops deploys most charts from `HEAD`, so before merging a change to one, find
+its consumers and diff their renders, as
+[Change a chart that gitops deploys](docs/playbooks/change-a-deployed-chart.md)
+describes. A chart without a values schema ignores renamed keys silently.
 
 ## CI
 

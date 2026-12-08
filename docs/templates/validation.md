@@ -13,12 +13,18 @@ sources:
   - id: helm-schema
     title: Helm charts, Schema files
     resource: https://helm.sh/docs/topics/charts/#schema-files
+  - id: dragonflydb-review
+    title: Review of the dragonflydb credentials change (0.3.0)
+    resource: https://github.com/a-homelab/helm-charts/pull/7
+    author: human:ben
 generated:
   by: claude-code/claude-opus-5-5
-  at: 2026-11-06T20:45:00Z
+  at: 2026-12-08T22:01:14Z
 ---
 
-# Choose the first that fits
+# Validation
+
+## Choose the first that fits
 
 | Check | Put it |
 | --- | --- |
@@ -31,7 +37,7 @@ generated:
 Helm reports every schema violation in one error, so the schema gives the best
 feedback. Use template checks only when the schema cannot express the rule.
 
-# Examples
+## Examples
 
 `required` sits on the key:
 
@@ -62,10 +68,19 @@ needs them:
 {{- include "postgresql.validateDatabases" . }}
 ```
 
-# Messages
+## Messages
 
 Name the value and say how to fix it. Tests match this text, so treat a change
 to a message as a change to behaviour.
 
 Each validation helper must render nothing, so it cannot add output to the
 template that includes it.
+
+Keep `required` and `fail` out of helpers that return data. A helper that both
+answers a question and rejects values hides the check from the template that
+renders the key; put the `required` on the key and the `fail` in the branch,
+as the dragonflydb chart's `passwordFromSecret` does.[^dragonflydb-review]
+
+[^helm-schema]: Helm charts, Schema files
+[^helm-tips]: Helm tips and tricks
+[^dragonflydb-review]: Review of the dragonflydb credentials change (0.3.0)
