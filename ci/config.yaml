@@ -11,7 +11,7 @@ kubeVersion: v1.32.13
 # updates each image's tag and digest.
 kindNodes:
   - kubernetes: "1.31"
-    image: kindest/node:v1.31.9@sha256:156da58ab617d0cb4f56bbdb4b493f4dc89725505347a4babde9e9544888bb92
+    image: kindest/node:v1.31.9@sha256:b94a3a6c06198d17f59cca8c6f486236fa05e2fb359cbd75dabbfc348a10b211
     gateway: false
   - kubernetes: "1.36"
     image: kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed
