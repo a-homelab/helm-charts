@@ -62,7 +62,7 @@ jobs:
         # Helm 4 cannot verify plugins installed from a git repository.
         run: helm plugin install https://github.com/helm-unittest/helm-unittest.git --version v1.1.2 ${{ startsWith(matrix.helm, 'v4.') && '--verify=false' || '' }}
       - name: Run chart unit tests
-        run: helm unittest charts/common-tests charts/postgresql charts/kafka charts/blender charts/opencode charts/blocky charts/recyclarr
+        run: helm unittest charts/common-tests charts/postgresql charts/kafka charts/blender charts/opencode charts/blocky charts/recyclarr charts/dragonflydb
       - name: Test chart scripts and schema tooling
         run: python -m pytest scripts/test_common.py charts/blender/tests charts/opencode/tests -q
       - name: Validate PostgreSQL examples against pinned upstream CRDs
