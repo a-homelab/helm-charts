@@ -37,15 +37,20 @@
       ]
     },
     {
-      // A tool version in a workflow names its source in a comment above it.
+      // The kind node images the common library's admission tests run on.
       "customType": "regex",
-      "description": "Update tool versions annotated in workflows",
-      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "description": "Update the kind node images in ci/config.yaml",
+      "managerFilePatterns": ["/^ci/config\\.yaml$/"],
       "matchStrings": [
-        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+[\\w-]+: \"?(?<currentValue>[^\"\\s]+)\"?"
-      ]
+        "image: (?<depName>kindest/node):(?<currentValue>v[0-9.]+)@(?<currentDigest>sha256:[a-f0-9]+)"
+      ],
+      "datasourceTemplate": "docker"
     }
   ],
+  // The hooks' revs in .pre-commit-config.yaml pin the hygiene tools CI runs.
+  "pre-commit": {
+    "enabled": true
+  },
   "packageRules": [
     {
       // release-please releases a chart for fix commits, not chore, so an
@@ -70,6 +75,15 @@
       "matchManagers": ["helmv3"],
       "matchDepNames": ["common"],
       "automerge": false
+    },
+    {
+      // Each node image is a Kubernetes minor the common library supports (the
+      // oldest, the newest, and the one with Gateway tests), so only its patch
+      // releases and digest move; a new minor is a person's choice.
+      "description": "Keep each kind node image on its Kubernetes minor",
+      "matchDepNames": ["kindest/node"],
+      "matchUpdateTypes": ["minor", "major"],
+      "enabled": false
     },
     {
       // Majors need a person's review; they wait on the Dependency Dashboard

@@ -2,7 +2,7 @@
 
 `sources.json` pins each upstream URL and its SHA-256 digest. Kubernetes snapshots
 use a specific kubernetes-json-schema commit; CRDs use release URLs plus content
-checksums. Run `python scripts/update_common_schemas.py --cache /tmp/common-crds`
+checksums. Run `uv run --package helm-charts-ci update-common-schemas --cache /tmp/common-crds`
 from the repository root to reproduce the snapshots. Unexpected upstream bytes
 fail the update.
 

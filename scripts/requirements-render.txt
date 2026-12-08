@@ -1,3 +1,0 @@
-# The render script and its tests, in CI (ci-pr.yaml) and autofix verify.
-PyYAML==6.0.3
-pytest==9.1.1

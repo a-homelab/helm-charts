@@ -1,0 +1,22 @@
+name: Repository CI (PR)
+
+# The repo checks for ci-pr.yaml: it checks only what the pull request changes.
+on:
+  workflow_call: {}
+
+permissions: {}
+
+jobs:
+  lint:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/repo-lint.yaml
+    with:
+      full: false
+
+  secrets:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/repo-secrets.yaml
+    with:
+      full: false

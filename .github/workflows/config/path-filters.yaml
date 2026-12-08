@@ -1,0 +1,57 @@
+# Which components a change runs, for detect-changes in ci-pr.yaml
+# (dorny/paths-filter, predicate-quantifier: some-with-excludes): a component
+# runs when a changed file matches one of its patterns and none of its `!`
+# patterns. Every component lists the CI plumbing it runs on, so a change to
+# the orchestration runs everything, and its own workflows through the
+# component-first file names. ci/README.md.
+
+plumbing: &plumbing
+  - .github/workflows/ci-pr.yaml
+  - .github/workflows/ci-main.yaml
+  - .github/workflows/config/**
+  - ci/mise.toml
+  - ci/mise.lock
+  - pyproject.toml
+  - uv.lock
+
+charts:
+  - *plumbing
+  - .github/workflows/charts-*.yaml
+  - charts/**
+  - ci/**
+  - "!ci/tests/**"
+
+# The admission tests in kind take about 20 minutes, so only a change to the
+# common library or to the tests and tools they use runs them.
+cluster:
+  - *plumbing
+  - .github/workflows/cluster-*.yaml
+  - charts/common/**
+  - ci/config.yaml
+  - ci/src/helm_charts_ci/cluster.py
+  - ci/src/helm_charts_ci/common_schema.py
+  - ci/src/helm_charts_ci/download.py
+  - ci/src/helm_charts_ci/update_common_schemas.py
+
+scripts:
+  - *plumbing
+  - .github/workflows/scripts-*.yaml
+  - .pre-commit-config.yaml
+  - "**/*.sh"
+  - "**/*.py"
+  - ci/pyproject.toml
+
+workflows:
+  - *plumbing
+  - .github/**
+  - .pre-commit-config.yaml
+
+docs:
+  - *plumbing
+  - .github/workflows/docs-*.yaml
+  - .pre-commit-config.yaml
+  - .markdownlint-cli2.yaml
+  - "**/*.md"
+
+repo:
+  - "**"

@@ -120,7 +120,7 @@ Weigh the costs before choosing it:
 helm lint charts/kafka --strict -f charts/kafka/examples/mimir.yaml
 helm lint charts/kafka --strict -f charts/kafka/examples/loki.yaml
 helm unittest charts/kafka
-python scripts/validate_kafka_schemas.py --cache /tmp/kafka-schema-sources
+uv run --package helm-charts-ci validate-kafka-examples --cache /tmp/kafka-schema-sources
 ```
 
 The last renders each example and validates every object against the pinned Strimzi 1.3.1,

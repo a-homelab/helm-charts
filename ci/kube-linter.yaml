@@ -1,0 +1,5 @@
+# Rendered charts are linted before and after a change, and only findings the
+# change introduces fail a pull request, so existing findings don't block an
+# unrelated update; pushes to main fail on all of them (ci/README.md).
+checks:
+  addAllBuiltIn: false

@@ -1,6 +1,6 @@
-"""Tests for render_changed_charts.py's comparison logic; Helm itself is not run."""
+"""Tests for render.py's comparison logic; Helm and the checkers are not run."""
 
-from render_changed_charts import (
+from helm_charts_ci.render import (
     ChartSide,
     Render,
     compare,
@@ -38,7 +38,11 @@ def test_values_sets_lists_ci_and_examples(tmp_path):
     (tmp_path / "ci/a.yaml").write_text("{}")
     (tmp_path / "examples").mkdir()
     (tmp_path / "examples/b.yaml").write_text("{}")
-    assert list(values_sets(tmp_path)) == ["default", "ci-a", "examples-b"]
+    assert list(values_sets(tmp_path)) == ["ci-a", "examples-b"]
+
+
+def test_values_sets_falls_back_to_defaults(tmp_path):
+    assert values_sets(tmp_path) == {"default": None}
 
 
 def test_compare_reports_introduced_errors_and_image_changes(tmp_path):
@@ -55,11 +59,11 @@ def test_compare_reports_introduced_errors_and_image_changes(tmp_path):
         "2",
         {"default": Render("image: app:2\n"), "ci-x": Render(error="Error: boom")},
     )
-    lines, introduced = compare("app", base, head, tmp_path)
-    assert introduced
-    assert "- Chart version: 1.0.0 -> 1.0.1" in lines
-    assert "  - image added: `app:2`" in lines
-    assert "- Error the change introduces (ci-x): Error: boom" in lines
+    outcome = compare("app", base, head, tmp_path)
+    assert outcome.introduced == 1
+    assert "- Chart version: 1.0.0 -> 1.0.1" in outcome.lines
+    assert "  - image added: `app:2`" in outcome.lines
+    assert "- Error the change introduces (ci-x): Error: boom" in outcome.lines
     assert (tmp_path / "manifests/app--default.diff").exists()
 
 
@@ -68,5 +72,24 @@ def test_compare_does_not_blame_the_change_for_an_old_error(tmp_path):
     side = ChartSide(
         True, "1.0.0", "1", {"default": Render(error="Error: needs values")}
     )
-    _, introduced = compare("app", side, side, tmp_path)
-    assert not introduced
+    outcome = compare("app", side, side, tmp_path)
+    assert (outcome.introduced, outcome.existing) == (0, 1)
+
+
+def test_compare_splits_findings_into_new_existing_and_fixed(tmp_path):
+    (tmp_path / "manifests").mkdir()
+    base = ChartSide(
+        True, "1", "1", {"default": Render("a: 1\n", findings={"old", "fixed"})}
+    )
+    head = ChartSide(
+        True,
+        "1",
+        "1",
+        {"default": Render("a: 1\n", findings={"old", "new"}, notes={"n"})},
+    )
+    outcome = compare("app", base, head, tmp_path)
+    assert (outcome.introduced, outcome.existing) == (1, 1)
+    assert "- Error the change introduces (default): new" in outcome.lines
+    assert "- Error before and after the change (default): old" in outcome.lines
+    assert "- Error the change fixes (default): fixed" in outcome.lines
+    assert "- Note (default): n" in outcome.lines

@@ -1,0 +1,22 @@
+name: Scripts CI (Main)
+
+# The scripts checks for ci-main.yaml: it checks everything and fails on findings that predate the push.
+on:
+  workflow_call: {}
+
+permissions: {}
+
+jobs:
+  lint:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/scripts-lint.yaml
+    with:
+      full: true
+
+  test:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/scripts-test.yaml
+    with:
+      full: true

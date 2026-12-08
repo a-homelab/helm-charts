@@ -1,0 +1,118 @@
+name: Cluster test
+
+# The common library's admission and Gateway API traffic tests, in a disposable
+# kind cluster for each node image in ci/config.yaml.
+# ci/src/helm_charts_ci/cluster.py.
+on:
+  workflow_call:
+    inputs:
+      full:
+        description: >-
+          Check everything, and fail on findings that predate the change. False
+          checks only what the commit under test changes.
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  nodes:
+    name: Node images
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}/ci
+    outputs:
+      matrix: ${{ steps.read.outputs.matrix }}
+    steps:
+      # The commit under test: on a pull request the merge commit GitHub builds
+      # on main, on a push the pushed commit. Its first parent is the base.
+      - name: Check out the commit under test
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Install the CI tools
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          # No version: the newest mise release at least a day old. Every
+          # tool's version comes from ci/mise.toml and ci/mise.lock.
+          working_directory: ci
+          # Pushes to main write the tool cache; pull requests only read it.
+          cache_save: ${{ inputs.full }}
+
+      - name: Read the node images
+        id: read
+        run: |
+          matrix=$(uv run --frozen --package helm-charts-ci python -c \
+            'import json, yaml; print(json.dumps(yaml.safe_load(open("ci/config.yaml"))["kindNodes"]))')
+          echo "matrix=${matrix}" >> "$GITHUB_OUTPUT"
+
+  test:
+    name: Test (Kubernetes ${{ matrix.kubernetes }})
+    needs:
+      - nodes
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.nodes.outputs.matrix) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}/ci
+    steps:
+      # The commit under test: on a pull request the merge commit GitHub builds
+      # on main, on a push the pushed commit. Its first parent is the base.
+      - name: Check out the commit under test
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Install the CI tools
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          # No version: the newest mise release at least a day old. Every
+          # tool's version comes from ci/mise.toml and ci/mise.lock.
+          working_directory: ci
+          # Pushes to main write the tool cache; pull requests only read it.
+          cache_save: ${{ inputs.full }}
+
+      - name: Create a disposable cluster
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          echo "KUBECONFIG=${RUNNER_TEMP}/common-kubeconfig" >> "$GITHUB_ENV"
+          kind create cluster --name common-validation --image "$IMAGE" \
+            --kubeconfig "${RUNNER_TEMP}/common-kubeconfig" --wait 120s
+
+      - name: Verify admission and controller behaviour
+        env:
+          GATEWAY: ${{ matrix.gateway }}
+        run: |
+          args=(--kubeconfig "$KUBECONFIG" --cache "${RUNNER_TEMP}/common-crds")
+          if [ "$GATEWAY" = "true" ]; then
+            args+=(--gateway)
+          fi
+          uv run --frozen --package helm-charts-ci test-common-cluster "${args[@]}"
+
+      - name: Collect cluster diagnostics
+        if: failure()
+        run: kind export logs "${RUNNER_TEMP}/common-logs" --name common-validation
+
+      - name: Upload cluster diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: common-cluster-${{ matrix.kubernetes }}
+          path: ${{ runner.temp }}/common-logs
+          retention-days: 7
+
+      - name: Remove the cluster
+        if: always()
+        run: kind delete cluster --name common-validation

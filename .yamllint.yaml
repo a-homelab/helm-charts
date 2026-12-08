@@ -1,0 +1,20 @@
+# Helm templates aren't YAML until rendered, so yamllint skips them; the
+# render in charts-render.yaml checks what they produce. Files a chart embeds
+# are checked by the tests that use them.
+extends: default
+
+ignore: |
+  **/templates/
+  charts/*/files/
+  charts/unms/installation-files/
+
+rules:
+  document-start: disable
+  line-length: disable
+  truthy:
+    # GitHub Actions uses `on` as a key.
+    check-keys: false
+  indentation:
+    indent-sequences: consistent
+  comments:
+    min-spaces-from-content: 1

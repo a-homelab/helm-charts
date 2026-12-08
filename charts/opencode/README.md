@@ -260,10 +260,10 @@ deployment steps; a successful Helm render does not establish deployment.
 ```sh
 mkdir -p charts/opencode/charts
 helm package charts/common --destination charts/opencode/charts
-python scripts/common_schema.py charts/opencode --extensions charts/opencode/schema/extensions.json --check
+uv run --package helm-charts-ci common-schema charts/opencode --extensions charts/opencode/schema/extensions.json --check
 helm lint charts/opencode --strict
 helm unittest charts/opencode
-python -m pytest charts/opencode/tests -q
+uv run --package helm-charts-ci pytest charts/opencode/tests -q
 shellcheck charts/opencode/files/bootstrap/*.sh
 python charts/opencode/tests/smoke_image.py
 ```

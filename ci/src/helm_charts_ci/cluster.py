@@ -12,8 +12,9 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 import yaml
-from common_schema import ROOT, compose, validate_manifest
-from download import cached_download
+
+from helm_charts_ci.common_schema import ROOT, compose, validate_manifest
+from helm_charts_ci.download import cached_download
 
 
 def run(*args, data=None, check=True, timeout=180):

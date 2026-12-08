@@ -17,12 +17,12 @@ gitops often sets a chart's image tag in its own values file, which overrides th
 
 ## The rendered changes
 
-CI renders every chart the update touches, before and after the change, with its default values and each values file in `ci/` and `examples/`, and puts the result in `.renovate-review/rendered/`:
+CI renders every chart the update touches, before and after the change, with each values file in its `ci/` and `examples/` directories, or with its defaults when it has none. It checks each render with kubeconform (Kubernetes schemas), pluto (removed and deprecated APIs) and kube-linter, and puts the result in `.renovate-review/rendered/`:
 
-- `index.md`: each chart, its version and `appVersion` before and after, which values sets rendered, the images that changed, and render errors.
+- `index.md`: each chart, its version and `appVersion` before and after, the images that changed, render errors, and check findings, each marked as introduced by the change, there before and after, or fixed by it. Notes list APIs the next Kubernetes minor deprecates or removes.
 - `manifests/<chart>--<values>.diff`: what the chart renders differently. Read it for every chart.
 
-Some charts can't render with their defaults, because a value is required (kafka needs `kafka.version`, recyclarr needs `recyclarr.config`). The index lists those as an error before and after the change; that is expected and not a finding. An error the change introduces fails CI; report it as `breaking` unless it is unrelated to the update.
+An error the change introduces fails CI; report it as `breaking` unless it is unrelated to the update. An error before and after the change is existing and not a finding.
 
 ## What to check
 

@@ -1,0 +1,22 @@
+name: Scripts CI (PR)
+
+# The scripts checks for ci-pr.yaml: it checks only what the pull request changes.
+on:
+  workflow_call: {}
+
+permissions: {}
+
+jobs:
+  lint:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/scripts-lint.yaml
+    with:
+      full: false
+
+  test:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/scripts-test.yaml
+    with:
+      full: false

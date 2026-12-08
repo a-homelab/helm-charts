@@ -1,12 +1,16 @@
 name: CI (PR)
 
-# Pull request checks, ending in `Required checks passed`, the only check the
-# org ruleset requires. test runs the chart tests; render renders every chart
-# the pull request touches before and after it, for the Renovate review; the
-# Renovate review and autofix run on Renovate's own pull requests only.
+# The orchestrator for pull requests (ci/README.md). detect-changes finds which
+# kinds of content the pull request changes, one job per component calls that
+# component's <component>-ci-pr.yaml, and `Required checks passed`, the only
+# check the org ruleset requires, turns every result into one. A component
+# that changed must run: its skip fails the gate.
 #
 # gitops deploys most of these charts from this repository's HEAD, so a merge
 # here deploys them.
+#
+# To run every component on a pull request, add the `ci/full-run` label and
+# re-run the workflow.
 on:
   pull_request:
     branches:
@@ -25,70 +29,105 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  detect-changes:
+    name: Detect changes
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
     permissions:
       contents: read
-    uses: ./.github/workflows/test-common.yaml
-
-  render:
-    name: Render
-    # Only branches in this repository: the job logs in to the chart registry,
-    # and a fork's pull request gets no secrets.
-    if: github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
+      pull-requests: read
+    outputs:
+      charts: ${{ steps.full.outputs.full == 'true' || steps.filter.outputs.charts == 'true' }}
+      cluster: ${{ steps.full.outputs.full == 'true' || steps.filter.outputs.cluster == 'true' }}
+      scripts: ${{ steps.full.outputs.full == 'true' || steps.filter.outputs.scripts == 'true' }}
+      workflows: ${{ steps.full.outputs.full == 'true' || steps.filter.outputs.workflows == 'true' }}
+      docs: ${{ steps.full.outputs.full == 'true' || steps.filter.outputs.docs == 'true' }}
+      repo: ${{ steps.full.outputs.full == 'true' || steps.filter.outputs.repo == 'true' }}
     steps:
-      # The merge commit GitHub builds on main; its first parent is the base.
-      - name: Check out the commit under test
+      - name: Check out the path filters
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          sparse-checkout: .github/workflows/config
           persist-credentials: false
 
-      - name: Install Helm
-        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
-        with:
-          # renovate: datasource=github-releases depName=helm/helm
-          version: v4.3.3
-
-      - name: Install Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-
-      - name: Install the render script's dependencies
-        run: python -m pip install --requirement scripts/requirements-render.txt
-
-      - name: Test the render script
-        run: python -m pytest -q scripts/test_render_changed_charts.py
-
-      # Charts on common 0.1.0 pull it from the private registry; charts on the
-      # common version in this repository use the local chart instead.
-      - name: Log in to the chart registry
+      # Read from the API, not the event, so adding the label and re-running
+      # the workflow takes effect.
+      - name: Check for the ci/full-run label
+        id: full
         env:
-          USERNAME: ${{ secrets.HELM_INTERNAL_REGISTRY_USERNAME }}
-          PASSWORD: ${{ secrets.HELM_INTERNAL_REGISTRY_PASSWORD }}
-        run: printf '%s' "$PASSWORD" | helm registry login registry.benfu.me --username "$USERNAME" --password-stdin
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          labels=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR}/labels" --jq '.[].name')
+          if grep -Fxq ci/full-run <<<"$labels"; then
+            echo "full=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "full=false" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Render the changed charts
-        run: python scripts/render_changed_charts.py --base HEAD^1 --head HEAD --out "${RUNNER_TEMP}/rendered"
-
-      - name: Summarise the rendered changes
-        run: cat "${RUNNER_TEMP}/rendered/index.md" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload the rendered changes
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Match changed files to components
+        id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
-          name: rendered-changes
-          path: ${{ runner.temp }}/rendered
-          if-no-files-found: error
-          retention-days: 7
+          filters: .github/workflows/config/path-filters.yaml
+          predicate-quantifier: some-with-excludes
+
+  charts:
+    needs:
+      - detect-changes
+    if: ${{ needs.detect-changes.outputs.charts == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/charts-ci-pr.yaml
+    # A fork's pull request gets no secrets; charts on common 0.1.0 then fail
+    # to resolve it.
+    secrets:
+      registry-username: ${{ secrets.HELM_INTERNAL_REGISTRY_USERNAME }}
+      registry-password: ${{ secrets.HELM_INTERNAL_REGISTRY_PASSWORD }}
+
+  cluster:
+    needs:
+      - detect-changes
+    if: ${{ needs.detect-changes.outputs.cluster == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/cluster-ci-pr.yaml
+
+  scripts:
+    needs:
+      - detect-changes
+    if: ${{ needs.detect-changes.outputs.scripts == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/scripts-ci-pr.yaml
+
+  workflows:
+    needs:
+      - detect-changes
+    if: ${{ needs.detect-changes.outputs.workflows == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/workflows-ci-pr.yaml
+
+  docs:
+    needs:
+      - detect-changes
+    if: ${{ needs.detect-changes.outputs.docs == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/docs-ci-pr.yaml
+
+  repo:
+    needs:
+      - detect-changes
+    if: ${{ needs.detect-changes.outputs.repo == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/repo-ci-pr.yaml
 
   renovate-review:
     needs:
-      - render
+      - charts
     # Renovate's own PRs only; the reusable workflow checks this too. A failed
     # render still gets a review: the report lists the errors.
     if: >-
@@ -102,7 +141,8 @@ jobs:
     uses: a-homelab/github-actions/.github/workflows/renovate-review.yaml@main
     with:
       enforce: false
-      rendered-diff-artifact: ${{ needs.render.result == 'success' && 'rendered-changes' || '' }}
+      # Only when the charts component ran and uploaded the render.
+      rendered-diff-artifact: ${{ needs.charts.result != 'skipped' && 'rendered-changes' || '' }}
       # Image updates span many application releases, each with notes to read.
       model: claude-opus-5-5
       max-turns: 120
@@ -155,7 +195,7 @@ jobs:
       # The patched charts must still render, and no render may fail that
       # passed before. The script comes from the base commit autofix checks
       # out, not from the PR's possibly stale branch.
-      verify-run: '"${RENOVATE_AUTOFIX_BASE}/scripts/autofix-verify.sh"'
+      verify-run: '"${RENOVATE_AUTOFIX_BASE}/ci/autofix-verify.sh"'
       # Values keys whose change deploys with more privileges, runs other code,
       # reaches secrets or exposes a service once merged. The built-in list
       # covers a workflow's keys (run, env, command, args, container).
@@ -169,12 +209,23 @@ jobs:
   # so: render for a fork's pull request, the review for anything but Renovate.
   # Without always(), a failed job would make this one skipped, and a skipped
   # required check counts as passing.
+
+  # The only required check. A component may be skipped only when
+  # detect-changes found it unchanged, so a component that should have run and
+  # didn't fails the gate, and so does a failed detect-changes.
   required-checks-passed:
     name: Required checks passed
     needs:
-      - test
-      - render
+      - detect-changes
+      - charts
+      - cluster
+      - scripts
+      - workflows
+      - docs
+      - repo
       - renovate-review
+    # Without always(), a failed job would make this one skipped, and a
+    # skipped required check counts as passing.
     if: always()
     runs-on: ubuntu-slim
     timeout-minutes: 5
@@ -183,5 +234,12 @@ jobs:
       - name: Check every job passed
         uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
         with:
-          allowed-skips: render, renovate-review
+          allowed-skips: >-
+            renovate-review,
+            ${{ needs.detect-changes.outputs.charts != 'true' && 'charts,' || '' }}
+            ${{ needs.detect-changes.outputs.cluster != 'true' && 'cluster,' || '' }}
+            ${{ needs.detect-changes.outputs.scripts != 'true' && 'scripts,' || '' }}
+            ${{ needs.detect-changes.outputs.workflows != 'true' && 'workflows,' || '' }}
+            ${{ needs.detect-changes.outputs.docs != 'true' && 'docs,' || '' }}
+            ${{ needs.detect-changes.outputs.repo != 'true' && 'repo,' || '' }}
           jobs: ${{ toJSON(needs) }}

@@ -1,0 +1,4 @@
+# CI lints and renders recyclarr with this: the chart requires a Recyclarr
+# configuration, which a deployment supplies.
+recyclarr:
+  config: "radarr: {}"

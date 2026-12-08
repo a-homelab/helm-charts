@@ -1,0 +1,67 @@
+name: CI (Main)
+
+# The orchestrator for pushes to main (ci/README.md): every component in full,
+# with no change detection, failing on findings that predate the push too.
+# GitHub notifies whoever pushed or merged when a run fails. No run cancels
+# another, so every push is checked.
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  charts:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/charts-ci-main.yaml
+    secrets:
+      registry-username: ${{ secrets.HELM_INTERNAL_REGISTRY_USERNAME }}
+      registry-password: ${{ secrets.HELM_INTERNAL_REGISTRY_PASSWORD }}
+
+  cluster:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/cluster-ci-main.yaml
+
+  scripts:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/scripts-ci-main.yaml
+
+  workflows:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/workflows-ci-main.yaml
+
+  docs:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/docs-ci-main.yaml
+
+  repo:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/repo-ci-main.yaml
+
+  # Not required by the ruleset: it reports the run's result in one check.
+  main-checks-passed:
+    name: Main checks passed
+    needs:
+      - charts
+      - cluster
+      - scripts
+      - workflows
+      - docs
+      - repo
+    if: always()
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check every job passed
+        uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
+        with:
+          jobs: ${{ toJSON(needs) }}

@@ -22,7 +22,7 @@ def cached_download(url, path, sha256, timeout=120):
                 with urlopen(url, timeout=timeout) as response:
                     data = response.read()
                 break
-            except (URLError, OSError):
+            except URLError, OSError:
                 if attempt == ATTEMPTS:
                     raise
                 time.sleep(2**attempt)

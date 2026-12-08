@@ -1,0 +1,22 @@
+name: Repository CI (Main)
+
+# The repo checks for ci-main.yaml: it checks everything and fails on findings that predate the push.
+on:
+  workflow_call: {}
+
+permissions: {}
+
+jobs:
+  lint:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/repo-lint.yaml
+    with:
+      full: true
+
+  secrets:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/repo-secrets.yaml
+    with:
+      full: true

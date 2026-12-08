@@ -671,9 +671,9 @@ because Helm validates a library dependency's values separately from its parent.
 Generate it with:
 
 ```sh
-python scripts/common_schema.py charts/my-app
-python scripts/common_schema.py charts/my-app --extensions charts/my-app/schema/extensions.json
-python scripts/common_schema.py charts/my-app --check
+uv run --package helm-charts-ci common-schema charts/my-app
+uv run --package helm-charts-ci common-schema charts/my-app --extensions charts/my-app/schema/extensions.json
+uv run --package helm-charts-ci common-schema charts/my-app --check
 ```
 
 An extension JSON file supplies additional root `properties`, `definitions`,
@@ -692,9 +692,9 @@ fields can use overrides and the matching output version.
 
 ```sh
 helm template app charts/my-app > /tmp/app.yaml
-python scripts/validate_manifests.py /tmp/app.yaml --kubernetes-version 1.36
-python scripts/validate_manifests.py /tmp/app.yaml --crd schemas/widgets.example.com.yaml
-python scripts/validate_manifests.py /tmp/app.yaml --schemas schemas/custom-output.json
+uv run --package helm-charts-ci validate-manifests /tmp/app.yaml --kubernetes-version 1.36
+uv run --package helm-charts-ci validate-manifests /tmp/app.yaml --crd schemas/widgets.example.com.yaml
+uv run --package helm-charts-ci validate-manifests /tmp/app.yaml --schemas schemas/custom-output.json
 ```
 
 Custom output JSON files map `apiVersion/kind` to complete JSON Schemas, with
@@ -715,16 +715,16 @@ CNIs and optional operators need their own runtime compatibility tests.
 ```sh
 kind create cluster --name common-validation --kubeconfig /tmp/common-kubeconfig \
   --image kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed
-python scripts/test_common_cluster.py --kubeconfig /tmp/common-kubeconfig --cache /tmp/common-crds --gateway
+uv run --package helm-charts-ci test-common-cluster --kubeconfig /tmp/common-kubeconfig --cache /tmp/common-crds --gateway
 kind delete cluster --name common-validation
 ```
 
-Use the pinned node images in `.github/workflows/test-common.yaml` when reproducing
+Use the pinned node images in `ci/config.yaml` when reproducing
 CI. The script refuses contexts outside `kind-common-validation*`. It installs
 CRDs and, with `--gateway`, Istio only in that disposable cluster.
 
 Upstream schema URLs and SHA-256 digests live in `schema/vendor/sources.json`.
-`python scripts/update_common_schemas.py --cache /tmp/common-crds` reproduces the
+`uv run --package helm-charts-ci update-common-schemas --cache /tmp/common-crds` reproduces the
 committed output snapshots and rejects changed upstream bytes. Vendor snapshots
 are excluded from the Helm archive; consumer input schemas are self-contained.
 
