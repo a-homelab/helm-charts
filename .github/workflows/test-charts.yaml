@@ -1,12 +1,7 @@
 name: Test Charts
 
+# Pull requests run the same tests from ci-pr.yaml, under the required gate.
 on:
-  pull_request:
-    paths:
-      - "charts/**"
-      - "scripts/**"
-      - ".github/workflows/test-common.yaml"
-      - ".github/workflows/test-charts.yaml"
   push:
     branches:
       - main

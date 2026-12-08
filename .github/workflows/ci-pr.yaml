@@ -1,0 +1,187 @@
+name: CI (PR)
+
+# Pull request checks, ending in `Required checks passed`, the only check the
+# org ruleset requires. test runs the chart tests; render renders every chart
+# the pull request touches before and after it, for the Renovate review; the
+# Renovate review and autofix run on Renovate's own pull requests only.
+#
+# gitops deploys most of these charts from this repository's HEAD, so a merge
+# here deploys them.
+on:
+  pull_request:
+    branches:
+      - main
+    # Not `edited`: Renovate rewrites its PR body on every run.
+    types:
+      - opened
+      - synchronize
+      - reopened
+
+permissions: {}
+
+# A new push to the pull request supersedes the run in progress.
+concurrency:
+  group: ci-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test-common.yaml
+
+  render:
+    name: Render
+    # Only branches in this repository: the job logs in to the chart registry,
+    # and a fork's pull request gets no secrets.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      # The merge commit GitHub builds on main; its first parent is the base.
+      - name: Check out the commit under test
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Install Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          # renovate: datasource=github-releases depName=helm/helm
+          version: v4.3.3
+
+      - name: Install Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install the render script's dependencies
+        run: python -m pip install --requirement scripts/requirements-render.txt
+
+      - name: Test the render script
+        run: python -m pytest -q scripts/test_render_changed_charts.py
+
+      # Charts on common 0.1.0 pull it from the private registry; charts on the
+      # common version in this repository use the local chart instead.
+      - name: Log in to the chart registry
+        env:
+          USERNAME: ${{ secrets.HELM_INTERNAL_REGISTRY_USERNAME }}
+          PASSWORD: ${{ secrets.HELM_INTERNAL_REGISTRY_PASSWORD }}
+        run: printf '%s' "$PASSWORD" | helm registry login registry.benfu.me --username "$USERNAME" --password-stdin
+
+      - name: Render the changed charts
+        run: python scripts/render_changed_charts.py --base HEAD^1 --head HEAD --out "${RUNNER_TEMP}/rendered"
+
+      - name: Summarise the rendered changes
+        run: cat "${RUNNER_TEMP}/rendered/index.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the rendered changes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rendered-changes
+          path: ${{ runner.temp }}/rendered
+          if-no-files-found: error
+          retention-days: 7
+
+  renovate-review:
+    needs:
+      - render
+    # Renovate's own PRs only; the reusable workflow checks this too. A failed
+    # render still gets a review: the report lists the errors.
+    if: >-
+      !cancelled() &&
+      github.event.pull_request.user.login == 'a-homelab-renovate[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'renovate/')
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: a-homelab/github-actions/.github/workflows/renovate-review.yaml@main
+    with:
+      enforce: false
+      rendered-diff-artifact: ${{ needs.render.result == 'success' && 'rendered-changes' || '' }}
+      # Image updates span many application releases, each with notes to read.
+      model: claude-opus-5-5
+      max-turns: 120
+      timeout-minutes: 60
+      # Upstream documentation for the applications these charts package,
+      # beyond raw.githubusercontent.com.
+      allowed-domains: &allowed-domains |
+        github.com
+        artifacthub.io
+        helm.sh
+        kubernetes.io
+        docs.linuxserver.io
+        wiki.servarr.com
+        recyclarr.dev
+        immich.app
+        docs.frigate.video
+        www.home-assistant.io
+        0xerr0r.github.io
+        www.dragonflydb.io
+        rclone.org
+        docs.blender.org
+        opencode.ai
+        strimzi.io
+        cloudnative-pg.io
+      fixable-paths: &fixable-paths |
+        charts/*/values.yaml
+        charts/*/Chart.yaml
+      client-id: ${{ vars.RENOVATE_REVIEW_APP_CLIENT_ID }}
+      reviewers: benfuu
+    secrets:
+      claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      app-private-key: ${{ secrets.RENOVATE_REVIEW_APP_PRIVATE_KEY }}
+
+  # Not under the gate's needs: a published fix starts a new CI run, and an
+  # approval can wait for days. !cancelled() lets a fix run after a hold.
+  renovate-autofix:
+    needs:
+      - renovate-review
+    if: ${{ !cancelled() && fromJSON(needs.renovate-review.outputs.fixable-count || '0') > 0 }}
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+    uses: a-homelab/github-actions/.github/workflows/renovate-autofix.yaml@main
+    with:
+      findings: ${{ needs.renovate-review.outputs.findings }}
+      client-id: ${{ vars.RENOVATE_AUTOFIX_APP_CLIENT_ID }}
+      fixable-paths: *fixable-paths
+      allowed-domains: *allowed-domains
+      # The patched charts must still render, and no render may fail that
+      # passed before. The script comes from the base commit autofix checks
+      # out, not from the PR's possibly stale branch.
+      verify-run: '"${RENOVATE_AUTOFIX_BASE}/scripts/autofix-verify.sh"'
+      # Values keys whose change deploys with more privileges, runs other code,
+      # reaches secrets or exposes a service once merged. The built-in list
+      # covers a workflow's keys (run, env, command, args, container).
+      protected-pattern: >-
+        ^\s*-?\s*"?(privileged|allowPrivilegeEscalation|capabilities|securityContext|podSecurityContext|containerSecurityContext|runAs\w*|fsGroup\w*|seccompProfile|appArmorProfile|readOnlyRootFilesystem|host(Network|PID|IPC|Path|Port|Aliases)|serviceAccount\w*|automountServiceAccountToken|rbac|clusterRole\w*|rules|verbs|initContainers|extraInitContainers|extraContainers|sidecars?|lifecycle|exec|envFrom|extraEnv\w*|existingSecret\w*|secretKeyRef|secretName|volumes|volumeMounts|extraVolumes|extraVolumeMounts|networkPolicy|service|ingress|httpRoute|gateway\w*|loadBalancer\w*|externalTrafficPolicy|webhooks?|admissionWebhooks)"?\s*:
+    secrets:
+      claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      app-private-key: ${{ secrets.RENOVATE_AUTOFIX_APP_PRIVATE_KEY }}
+
+  # The only required check. A job may be skipped only where its `if:` says
+  # so: render for a fork's pull request, the review for anything but Renovate.
+  # Without always(), a failed job would make this one skipped, and a skipped
+  # required check counts as passing.
+  required-checks-passed:
+    name: Required checks passed
+    needs:
+      - test
+      - render
+      - renovate-review
+    if: always()
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check every job passed
+        uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
+        with:
+          allowed-skips: render, renovate-review
+          jobs: ${{ toJSON(needs) }}

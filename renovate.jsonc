@@ -1,0 +1,82 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["local>a-homelab/renovate-config:default.jsonc"],
+  // Charts gitops doesn't deploy, left as they are until they are used or
+  // removed, plus helm-unittest suites, which pin nothing that ships.
+  "ignorePaths": [
+    "charts/mongodb/**",
+    "charts/netbird/**",
+    "charts/netbird-client/**",
+    "charts/ntfy/**",
+    "charts/unifi-network-application/**",
+    "charts/unms/**",
+    "**/tests/**"
+  ],
+  // An update merges on its own once the Renovate review passes it clean,
+  // because the org ruleset requires an approval and only the review App gives
+  // one (a-homelab/github-actions design 0002). gitops deploys most charts from
+  // this repository's HEAD, so a merge deploys them; the rules below keep the
+  // updates that need a person.
+  "automerge": true,
+  // Renovate's own security presets wait 3 days. With the strict filter,
+  // Renovate opens no branch until a release is that old.
+  "minimumReleaseAge": "3 days",
+  "internalChecksFilter": "strict",
+  // Not every datasource reports a release timestamp, and the default,
+  // timestamp-required, would hold those updates back for good.
+  "minimumReleaseAgeBehaviour": "timestamp-optional",
+  "customManagers": [
+    {
+      // A chart whose image tag defaults to its appVersion names the image in
+      // a comment above appVersion, so Renovate can update it.
+      "customType": "regex",
+      "description": "Update appVersion from the image named above it",
+      "managerFilePatterns": ["/^charts/[^/]+/Chart\\.yaml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+appVersion: \"?(?<currentValue>[^\"\\s]+)\"?"
+      ]
+    },
+    {
+      // A tool version in a workflow names its source in a comment above it.
+      "customType": "regex",
+      "description": "Update tool versions annotated in workflows",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+[\\w-]+: \"?(?<currentValue>[^\"\\s]+)\"?"
+      ]
+    }
+  ],
+  "packageRules": [
+    {
+      // release-please releases a chart for fix commits, not chore, so an
+      // update to anything a chart ships is typed fix. CI and tooling updates
+      // stay chore and release nothing.
+      "description": "Type chart updates as fixes, so the chart gets a release",
+      "matchFileNames": ["charts/**"],
+      "semanticCommitType": "fix"
+    },
+    {
+      // linuxserver.io tags add a build number (5.2.2-ls240), which Docker
+      // versioning reads as a suffix that must match, so it would never move.
+      "description": "Version linuxserver.io images with their build number",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["lscr.io/linuxserver/**"],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-ls(?<build>\\d+)$"
+    },
+    {
+      // Moving a chart to another common version changes every resource it
+      // renders, and the charts on 0.1.0 move to 1.x only by being rebuilt.
+      "description": "Leave common library updates for Ben to merge",
+      "matchManagers": ["helmv3"],
+      "matchDepNames": ["common"],
+      "automerge": false
+    },
+    {
+      // Majors need a person's review; they wait on the Dependency Dashboard
+      // until ticked, so they don't fill the open-PR limit.
+      "description": "Hold major updates for approval on the Dependency Dashboard",
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    }
+  ]
+}
