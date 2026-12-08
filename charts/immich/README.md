@@ -25,10 +25,25 @@ Scaling and worker split follow upstream's
 
 ## Configuration
 
-`immich.config` is Immich's [config file](https://docs.immich.app/install/config-file),
-rendered as JSON and passed as `IMMICH_CONFIG_FILE` to both server workloads.
-With a config file, the admin settings page is read-only: every setting
-changes through values, and a change rolls the server pods.
+Immich's [config file](https://docs.immich.app/install/config-file) comes
+from an existing Secret, `immich.configSecret.name`, at key
+`immich.configSecret.key` (default `immich.yaml`). Both server workloads mount
+it read-only at `/config/immich.yaml` and get it as `IMMICH_CONFIG_FILE`.
+
+- It is a Secret because the file holds secrets, such as `oauth.clientSecret`,
+  and Immich reads it raw, without substituting variables.
+- Render it from a template, such as a SealedSecret's or an ExternalSecret's
+  `template.data`, so the non-secret settings stay readable where you keep
+  them.
+- Immich parses it as YAML and refuses to start on an unknown or invalid key.
+- With a config file, the admin settings page is read-only.
+- Pods read the file at start. Both server Deployments carry a
+  `secret.reloader.stakater.com/reload` annotation naming it, the database
+  client certificate and the Redis password Secret, so Reloader restarts them
+  after a change.
+
+With no name set, nothing is mounted, and Immich keeps its settings in the
+database, editable from the settings page.
 
 `immich.timeZone` sets `TZ` on both server workloads. Immich renders
 storage-template dates and runs its cron settings, such as the 02:00 database
@@ -43,26 +58,6 @@ turn it off only for a plain-HTTP instance.
 `immich.traces.sampleRatio`. Empty turns traces off: Immich starts the
 OpenTelemetry SDK for its Prometheus metrics without a trace exporter, and the
 SDK would otherwise send spans to `localhost:4318`.
-
-### Secrets
-
-Immich reads the config file without substituting variables, so a secret must
-be written into the file. Set `immich.configSecret` to an existing Secret whose
-keys are dotted config paths:
-
-```sh
-kubectl create secret generic immich-config-secrets -n immich \
-  --from-literal=oauth.clientId=<client id> \
-  --from-literal=oauth.clientSecret=<client secret>
-```
-
-The `render-config` init container (`files/render-config.mjs`, run by the
-server image's `node`) writes each value at its path into
-`/run/immich-config/immich.json`, a memory-backed volume. The main containers
-never mount the Secret. A pod reads it only at start; both server Deployments
-carry a `secret.reloader.stakater.com/reload` annotation naming it, the
-database client certificate and the Redis password Secret, so Reloader
-restarts them after a change.
 
 ## Database and Redis
 
@@ -137,5 +132,4 @@ with a body-size limit, such as Cloudflare's 100 MB, breaks larger uploads.
 
 ```sh
 helm unittest charts/immich
-node --test charts/immich/tests/
 ```

@@ -130,12 +130,6 @@ tests:
           path: metadata.name
           value: immich-server-env
       - equal:
-          path: data.IMMICH_CONFIG_FILE
-          value: /run/immich-config/immich.json
-        documentSelector:
-          path: metadata.name
-          value: immich-server-env
-      - equal:
           path: spec.template.spec.containers[0].envFrom
           value:
             - configMapRef:
@@ -157,66 +151,69 @@ tests:
           path: spec.template.metadata.labels["app.kubernetes.io/component"]
           value: machine-learning
 
-  - it: renders immich.config as the config template and rolls the server pods when it changes
+  - it: mounts the config file from the named Secret in both server workloads, under one name
     set:
       immich:
-        config:
-          oauth:
-            enabled: true
-            issuerUrl: https://auth.example.com
+        configSecret:
+          name: photos-config
+          key: config.yaml
     asserts:
       - equal:
-          path: data["immich.json"]
-          value: '{"oauth":{"enabled":true,"issuerUrl":"https://auth.example.com"}}'
+          path: data.IMMICH_CONFIG_FILE
+          value: /config/immich.yaml
         documentSelector:
           path: metadata.name
-          value: immich-config
-      - exists:
-          path: spec.template.metadata.annotations["checksum/config"]
+          value: immich-server-env
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: config
+            secret:
+              secretName: photos-config
+              defaultMode: 288
+              items:
+                - key: config.yaml
+                  path: immich.yaml
         documentSelector:
           path: spec.template.metadata.labels["app.kubernetes.io/component"]
           value: microservices
-
-  - it: mounts the config Secret only in the init container that writes it into the file
-    set:
-      immich:
-        configSecret: photos-oidc
-    asserts:
       - contains:
-          path: spec.template.spec.initContainers[0].volumeMounts
-          content:
-            name: config-secret
-            mountPath: /run/secrets/immich-config
-            readOnly: true
-        documentSelector:
-          path: spec.template.metadata.labels["app.kubernetes.io/component"]
-          value: main
-      - notContains:
           path: spec.template.spec.containers[0].volumeMounts
           content:
-            name: config-secret
-            mountPath: /run/secrets/immich-config
+            name: config
+            mountPath: /config
             readOnly: true
         documentSelector:
           path: spec.template.metadata.labels["app.kubernetes.io/component"]
           value: main
       - equal:
           path: metadata.annotations["secret.reloader.stakater.com/reload"]
-          value: photos-oidc,photos-db-client-user-tls
+          value: photos-config,photos-db-client-user-tls
         documentSelector:
           path: spec.template.metadata.labels["app.kubernetes.io/component"]
           value: microservices
+      - notExists:
+          path: spec.template.spec.initContainers
+        documentSelector:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: main
 
-  - it: leaves out the config Secret and Redis password when none is named
+  - it: leaves out the config file and Redis password when none is named, so the settings page stays editable
     asserts:
       - notContains:
           path: spec.template.spec.volumes
           content:
-            name: config-secret
+            name: config
           any: true
         documentSelector:
           path: spec.template.metadata.labels["app.kubernetes.io/component"]
           value: main
+      - equal:
+          path: data.IMMICH_CONFIG_FILE
+          value: ""
+        documentSelector:
+          path: metadata.name
+          value: immich-server-env
       - equal:
           path: data.REDIS_PASSWORD_FILE
           value: ""
@@ -306,11 +303,12 @@ tests:
   - it: runs every container as 1000:1000 with a read-only root filesystem
     asserts:
       - equal:
-          path: spec.template.spec.initContainers[0].securityContext.readOnlyRootFilesystem
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
           value: true
         documentSelector:
-          path: spec.template.metadata.labels["app.kubernetes.io/component"]
-          value: main
+          path: kind
+          value: Deployment
+          matchMany: true
       - equal:
           path: spec.template.spec.containers[0].securityContext.runAsUser
           value: 1000

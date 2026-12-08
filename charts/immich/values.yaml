@@ -14,30 +14,22 @@
 
 # Settings that are Immich's, not Kubernetes'. Both server workloads read them.
 immich:
-  # Immich's system config, rendered as JSON and passed as IMMICH_CONFIG_FILE.
-  # Keys are Immich's: https://docs.immich.app/install/config-file. Omitted
-  # keys keep Immich's defaults. Immich then locks the admin settings page, so
-  # every setting changes through values. A change rolls both server
-  # workloads. Never put secrets here; use configSecret.
-  # machineLearning.urls defaults to this release's machine-learning Service
-  # (IMMICH_MACHINE_LEARNING_URL). Defaults for every key are in
-  # server/src/dtos/config.dto.ts at the image's tag. For example:
-  # config:
-  #   server:
-  #     externalDomain: https://photos.example.com
-  #   oauth:
-  #     enabled: true
-  #     issuerUrl: https://auth.example.com
-  #     autoLaunch: true
-  #   storageTemplate:
-  #     enabled: true
-  config: {}
-  # Name of an existing Secret in the release namespace whose keys are dotted
-  # paths into config, such as oauth.clientId and oauth.clientSecret. An init
-  # container writes each value into the config file at pod start. Empty
-  # mounts no Secret. Pods read it only at start: restart them after a change,
-  # or let Reloader do it (README.md, "Secrets").
-  configSecret: ""
+  # Immich's config file (https://docs.immich.app/install/config-file), from
+  # an existing Secret in the release namespace, mounted read-only at
+  # /config/immich.yaml and passed as IMMICH_CONFIG_FILE to both server
+  # workloads. A Secret because the file holds secrets such as
+  # oauth.clientSecret, and Immich reads it raw, with no variable
+  # substitution. Template it, for example from a SealedSecret's or an
+  # ExternalSecret's template data, so the non-secret settings stay readable.
+  # Immich parses it as YAML (JSON is valid YAML) and stops at startup on an
+  # unknown or invalid key. With a config file the admin settings page is
+  # read-only. Empty name mounts nothing: Immich keeps its settings in the
+  # database and the settings page edits them. Pods read the file only at
+  # start; Reloader restarts them when the Secret changes.
+  configSecret:
+    name: ""
+    # The Secret key holding the file.
+    key: immich.yaml
   # IANA time zone for both server workloads (TZ), such as America/Chicago.
   # Immich renders storage-template dates and runs its cron settings (the
   # database dump at 02:00, nightly tasks at 00:00) in this zone. Empty means
@@ -137,15 +129,6 @@ appResources:
             storage: 20Gi
 
   configMap:
-    # The config template and the script that renders it. Only the
-    # render-config init container mounts it.
-    config:
-      tpl: true
-      data:
-        immich.json: '{{ toJson .Values.immich.config }}'
-      files:
-        render-config.mjs:
-          file: files/render-config.mjs
     # Environment both server workloads load, so they cannot disagree on
     # where the data lives. Paths point at the mounts in components.main.
     # Reference: https://docs.immich.app/install/environment-variables
@@ -163,7 +146,7 @@ appResources:
     server-env:
       tpl: true
       data:
-        IMMICH_CONFIG_FILE: /run/immich-config/immich.json
+        IMMICH_CONFIG_FILE: '{{ if .Values.immich.configSecret.name }}/config/immich.yaml{{ end }}'
         IMMICH_MEDIA_LOCATION: /data
         IMMICH_LOG_FORMAT: json
         TZ: '{{ .Values.immich.timeZone }}'
@@ -238,12 +221,12 @@ components:
     deployment:
       replicas: 2
     # Reloader restarts the pods when a Secret they read only at startup
-    # changes: the config secrets, the database client certificate and the
+    # changes: the config file, the database client certificate and the
     # Redis password. Names that are not set drop out of the list.
     overrides:
       metadata:
         annotations:
-          secret.reloader.stakater.com/reload: '{{ without (list .Values.immich.configSecret .Values.immich.database.clientCertificateSecret .Values.immich.redis.passwordSecret.name) "" | join "," }}'
+          secret.reloader.stakater.com/reload: '{{ without (list .Values.immich.configSecret.name .Values.immich.database.clientCertificateSecret .Values.immich.redis.passwordSecret.name) "" | join "," }}'
     container:
       # The tag defaults to appVersion.
       image:
@@ -298,10 +281,11 @@ components:
           name: thumbs
           mountPath: /data/thumbs
           enabled: '{{ .Values.appResources.pvc.thumbs.enabled }}'
-        rendered-config:
-          name: rendered-config
-          mountPath: /run/immich-config
+        config:
+          name: config
+          mountPath: /config
           readOnly: true
+          enabled: '{{ ne .Values.immich.configSecret.name "" }}'
         database-client:
           name: database-client
           mountPath: /etc/immich/database-client
@@ -318,38 +302,8 @@ components:
         tmp:
           name: tmp
           mountPath: /tmp
-    initContainers:
-      # Writes /run/immich-config/immich.json from the config template and
-      # configSecret. Runs the server image, which ships node.
-      render-config:
-        command:
-          - node
-          - /opt/immich-config/render-config.mjs
-          - /opt/immich-config/immich.json
-          - /run/secrets/immich-config
-          - /run/immich-config/immich.json
-        resources:
-          requests:
-            cpu: 10m
-            memory: 32Mi
-          limits:
-            memory: 128Mi
-        volumeMounts: &renderConfigMounts
-          config:
-            name: config
-            mountPath: /opt/immich-config
-            readOnly: true
-          config-secret:
-            name: config-secret
-            mountPath: /run/secrets/immich-config
-            readOnly: true
-            enabled: '{{ ne .Values.immich.configSecret "" }}'
-          rendered-config:
-            name: rendered-config
-            mountPath: /run/immich-config
     pod:
       annotations:
-        checksum/config: '{{ include "common.checksum.configMap" (list . "config") }}'
         checksum/server-env: '{{ include "common.checksum.configMap" (list . "server-env") }}'
       volumes: &serverVolumes
         library:
@@ -359,19 +313,15 @@ components:
           enabled: '{{ .Values.appResources.pvc.thumbs.enabled }}'
           persistentVolumeClaim:
             claimName: '{{ include "common.ref" (list . "pvc" "thumbs") }}'
+        # Immich's config file under one fixed name, whatever its Secret key.
         config:
-          configMap:
-            ref: config
-        config-secret:
-          enabled: '{{ ne .Values.immich.configSecret "" }}'
+          enabled: '{{ ne .Values.immich.configSecret.name "" }}'
           secret:
-            secretName: '{{ .Values.immich.configSecret }}'
+            secretName: '{{ .Values.immich.configSecret.name }}'
             defaultMode: 288
-        # Holds the client secret once rendered, so it never touches a disk.
-        rendered-config:
-          emptyDir:
-            medium: Memory
-            sizeLimit: 1Mi
+            items:
+              - key: '{{ .Values.immich.configSecret.key }}'
+                path: immich.yaml
         # 0440 with fsGroup: libpq (pg_dump, for Immich's database dumps)
         # refuses a key that others can read.
         database-client:
@@ -439,13 +389,13 @@ components:
   microservices:
     kind: Deployment
     # Two, so jobs keep running through a node loss. Each replica runs every
-    # queue at the job concurrency in immich.config, so two double the total.
+    # queue at the config file's job concurrency, so two double the total.
     deployment:
       replicas: 2
     overrides:
       metadata:
         annotations:
-          secret.reloader.stakater.com/reload: '{{ without (list .Values.immich.configSecret .Values.immich.database.clientCertificateSecret .Values.immich.redis.passwordSecret.name) "" | join "," }}'
+          secret.reloader.stakater.com/reload: '{{ without (list .Values.immich.configSecret.name .Values.immich.database.clientCertificateSecret .Values.immich.redis.passwordSecret.name) "" | join "," }}'
     container:
       image:
         repository: ghcr.io/immich-app/immich-server
@@ -460,7 +410,7 @@ components:
         metrics:
           port: 8082
       # Not tuned until measured. Transcoding and RAW thumbnails are the peaks;
-      # the job concurrency settings in immich.config bound them. The CPU limit
+      # the config file's job concurrency settings bound them. The CPU limit
       # is upstream's recommended four cores (docs/install/requirements): ffmpeg
       # (ffmpeg.threads 0) and sharp otherwise size themselves to every core on
       # the node. start.sh reads the limit as CPU_CORES.
@@ -488,24 +438,8 @@ components:
           timeoutSeconds: 5
           failureThreshold: 6
       volumeMounts: *serverMounts
-    initContainers:
-      render-config:
-        command:
-          - node
-          - /opt/immich-config/render-config.mjs
-          - /opt/immich-config/immich.json
-          - /run/secrets/immich-config
-          - /run/immich-config/immich.json
-        resources:
-          requests:
-            cpu: 10m
-            memory: 32Mi
-          limits:
-            memory: 128Mi
-        volumeMounts: *renderConfigMounts
     pod:
       annotations:
-        checksum/config: '{{ include "common.checksum.configMap" (list . "config") }}'
         checksum/server-env: '{{ include "common.checksum.configMap" (list . "server-env") }}'
       volumes: *serverVolumes
       overrides:

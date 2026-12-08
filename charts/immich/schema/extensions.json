@@ -4,7 +4,6 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "config",
         "configSecret",
         "timeZone",
         "securityHeaders",
@@ -14,14 +13,25 @@
         "redis"
       ],
       "properties": {
-        "config": {
-          "description": "Immich's config file, rendered as JSON; Immich validates its own keys. Never holds secrets.",
-          "type": "object"
-        },
         "configSecret": {
-          "description": "Existing Secret whose keys are dotted config paths written into the config file at pod start; empty for none.",
-          "type": "string",
-          "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "key"
+          ],
+          "properties": {
+            "name": {
+              "description": "Existing Secret holding Immich's config file; empty for none (settings stay in the database).",
+              "type": "string",
+              "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+            },
+            "key": {
+              "description": "The Secret key holding the file.",
+              "type": "string",
+              "minLength": 1
+            }
+          }
         },
         "timeZone": {
           "description": "IANA time zone for the server workloads; empty for UTC.",
