@@ -43,7 +43,7 @@ spec:
           key: AWS_SECRET_ACCESS_KEY
     - name: AWS_REGION
       value: us-east-1
-    {{- with .Values.args }}
+    {{- with .Values.env }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
   {{- else }}
@@ -57,7 +57,7 @@ spec:
   tlsSecretRef:
     name: "{{ include "dragonflydb.fullname" . }}-server-tls"
   {{- end }}
-  
+
   {{- if .Values.auth.enabled }}
   authentication:
     {{- if eq .Values.auth.mode "password" }}
@@ -107,7 +107,7 @@ spec:
 
   resources:
     {{- toYaml .Values.resources | nindent 4 }}
-  
+
   {{- with .Values.affinity }}
   affinity:
     {{- toYaml . | nindent 4 }}

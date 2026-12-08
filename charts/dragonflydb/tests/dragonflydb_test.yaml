@@ -1,0 +1,29 @@
+suite: dragonflydb arguments and environment
+templates:
+  - templates/dragonflydb.yaml
+tests:
+  - it: keeps args in args and env in env when snapshots go to S3
+    set:
+      snapshot:
+        enabled: true
+        type: s3
+      args:
+        - --default_lua_flags=allow-undeclared-keys
+      env:
+        - name: EXTRA
+          value: "1"
+    asserts:
+      - equal:
+          path: spec.args
+          value:
+            - --s3_endpoint=rook-ceph-rgw-k8s-store.rook-ceph.svc
+            - --s3_use_https=false
+            - --default_lua_flags=allow-undeclared-keys
+      - contains:
+          path: spec.env
+          content:
+            name: EXTRA
+            value: "1"
+      - notContains:
+          path: spec.env
+          content: --default_lua_flags=allow-undeclared-keys
