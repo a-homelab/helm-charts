@@ -3,7 +3,7 @@ replicaCount: 1
 image:
   repository: docker.dragonflydb.io/dragonflydb/dragonfly
   pullPolicy: IfNotPresent
-  tag: "v1.37.0"
+  tag: "v1.37.0@sha256:84b1009aee0b68327758bce8e99ed514f782d713353acc46caf5738feaa481d6"
 
 imagePullSecrets: []
 nameOverride: ""

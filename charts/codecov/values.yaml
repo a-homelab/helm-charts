@@ -130,7 +130,7 @@ gateway:
   image:
     repository: codecov/self-hosted-gateway
     pullPolicy: IfNotPresent
-    tag: "24.9.3"
+    tag: "24.9.3@sha256:b456b5058be79f764802d88d832e0b6fa63d5754fc067e0086a93e34ae2b9497"
 
   imagePullSecrets: []
   nameOverride: ""
@@ -244,7 +244,7 @@ frontend:
   image:
     repository: codecov/self-hosted-frontend
     pullPolicy: IfNotPresent
-    tag: "24.9.3"
+    tag: "24.9.3@sha256:c8d3557aa89c3864653b08b6817d07dbed80ad6f1510afd93fc07ce932585c70"
 
   imagePullSecrets: []
   nameOverride: ""
@@ -333,7 +333,7 @@ api:
   image:
     repository: codecov/self-hosted-api
     pullPolicy: IfNotPresent
-    tag: "24.9.1"
+    tag: "24.9.1@sha256:5c880b37e706718d4a94c6374b63ddaf3d39fcd41f8a14a6292539b1fbf8e4f4"
 
   imagePullSecrets: []
   nameOverride: ""
@@ -422,7 +422,7 @@ worker:
   image:
     repository: codecov/self-hosted-worker
     pullPolicy: IfNotPresent
-    tag: "24.9.3"
+    tag: "24.9.3@sha256:4b3beac5a2be72c8572fa20fc658b0bd8015c619b180a63a959ff5dbcc9f173b"
 
   imagePullSecrets: []
   nameOverride: ""
@@ -513,7 +513,7 @@ image:
   repository: nginx
   pullPolicy: IfNotPresent
   # Overrides the image tag whose default is the chart appVersion.
-  tag: ""
+  tag: "@sha256:6a3df739b6312289e87d70947d900669c1b3087474ece5814b9c01bbf2e6dde3"
 
 imagePullSecrets: []
 nameOverride: ""
