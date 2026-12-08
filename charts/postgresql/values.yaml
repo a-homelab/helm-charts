@@ -32,7 +32,7 @@ clusterDomain: cluster.local
 image:
   repository: ghcr.io/cloudnative-pg/postgresql
   pullPolicy: IfNotPresent
-  tag: "@sha256:b1deeed2aa998b2f381e39c5cadb9ec06127708c8bd62965743af19abf21628f"
+  tag: ""
   # sha256:<64 hex>. Pins the exact image while keeping the tag for major detection.
   digest: ""
 # Use an ImageCatalog or ClusterImageCatalog instead of image.repository/tag.
