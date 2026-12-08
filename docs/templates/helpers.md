@@ -20,12 +20,18 @@ sources:
     title: Review of the PostgreSQL chart refactor (0.7.1)
     resource: ../../charts/postgresql/templates/
     author: human:ben
+  - id: dragonflydb-review
+    title: Review of the dragonflydb credentials change (0.3.0)
+    resource: https://github.com/a-homelab/helm-charts/pull/7
+    author: human:ben
 generated:
   by: claude-code/claude-opus-5-5
-  at: 2026-11-06T20:45:00Z
+  at: 2026-12-08T22:01:14Z
 ---
 
-# When to extract
+# Helpers
+
+## When to extract
 
 Extract a helper when two or more callers need the same logic. Callers can be
 templates or other helpers. A helper with one caller is usually unnecessary
@@ -34,7 +40,26 @@ abstraction, so inline it beside the key it fills.[^postgresql-review]
 To audit a chart, count the callers of each `define`. Treat every helper with
 one caller as a candidate to inline.
 
-# Allowed one-caller helpers
+## Decisions stay in the template
+
+Caller count justifies a helper only when the callers share output: a block of
+YAML, a name or a list. A decision does not qualify, even with several callers:
+
+- A render guard stays written out in each template that needs it, as a plain
+  condition on values, even when two or three partner files repeat it.
+- A choice between branches for one key stays beside that key, as an `if` and
+  `else if` chain.
+- Do not write a helper that returns a map for callers to read with `fromYaml`
+  and pick fields from, such as a Secret name, its key and whether the chart
+  creates it. The reader has to open `_helpers.tpl` to learn when a resource
+  renders or what a key holds.
+
+The dragonflydb chart's `dragonflydb.passwordSecret` did all three for its
+password Secret and was inlined in review; its `passwordFromSecret` and its
+generator's guard are the pattern to follow.[^dragonflydb-review] A guard that
+needs a loop is the exception listed under Allowed one-caller helpers.
+
+## Allowed one-caller helpers
 
 Keep a one-caller helper only when inlining would hurt readability:
 
@@ -48,7 +73,7 @@ Keep a one-caller helper only when inlining would hurt readability:
 Standard scaffold helpers such as `.name`, `.fullname`, `.chart` and
 `.selectorLabels` stay as they are.
 
-# Names
+## Names
 
 - Prefix every name with the chart name, because template names are global
   across a chart and its subcharts.[^helm-templates][^helm-named]
@@ -56,7 +81,7 @@ Standard scaffold helpers such as `.name`, `.fullname`, `.chart` and
   `postgresql.getName`.
 - Start validation helpers with `validate`.
 
-# Arguments
+## Arguments
 
 - Pass `.` when the helper needs chart context.
 - Pass a plain value when that is all it needs:
@@ -67,16 +92,22 @@ Standard scaffold helpers such as `.name`, `.fullname`, `.chart` and
 name: {{ include "postgresql.sqlResourceName" (dict "root" $ "prefix" "role" "sqlName" $role.name) }}
 ```
 
-# What a helper returns
+## What a helper returns
 
 - Prefer literal YAML over a map that is serialized. `postgresql.poolerDNSNames`
   renders list items, so callers can place them under any key.
 - Use `include`, not `template`, so output can pass through `nindent` and other
   functions.[^helm-named][^helm-tips]
 
-# Comments
+## Comments
 
 Helm's convention is a short `{{/* */}}` block on every `define`.[^helm-named]
 This repository keeps the block when the name does not state the contract, such
 as what a `dict` argument holds or why the helper exists. Do not restate the
 name.
+
+[^postgresql-review]: Review of the PostgreSQL chart refactor (0.7.1)
+[^dragonflydb-review]: Review of the dragonflydb credentials change (0.3.0)
+[^helm-templates]: Helm best practices, Templates
+[^helm-named]: Helm template guide, Named templates
+[^helm-tips]: Helm tips and tricks

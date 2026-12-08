@@ -15,13 +15,15 @@ generated:
   at: 2026-11-06T20:45:00Z
 ---
 
-# When to use this
+# Prove a template refactor
+
+## When to use this
 
 Use this playbook when a change should alter how a template is written but not
 what it renders. Unit tests assert selected paths, so they can miss a changed
 field. A full render comparison covers everything.[^postgresql-refactor]
 
-# Steps
+## Steps
 
 1. Export the unchanged chart: `git archive HEAD charts/<chart> | tar -x -C <dir>`.
 2. Collect inputs: every file in `examples/`, the values of every real consumer,
@@ -40,7 +42,9 @@ field. A full render comparison covers everything.[^postgresql-refactor]
    helm-unittest versions pinned in `.github/workflows/`. Local versions can fail
    on an unchanged chart, so compare against a baseline run.
 
-# Report
+## Report
 
 State how many inputs matched, which inputs differ and why, and anything you
 could not run. Record intentional behaviour changes in the commit message.
+
+[^postgresql-refactor]: PostgreSQL chart refactor (0.7.1)

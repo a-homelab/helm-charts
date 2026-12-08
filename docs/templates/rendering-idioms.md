@@ -19,12 +19,17 @@ sources:
   - id: helm-variables
     title: Helm template guide, Variables
     resource: https://helm.sh/docs/chart_template_guide/variables/
+  - id: go-template
+    title: Go text/template, Actions
+    resource: https://pkg.go.dev/text/template#hdr-Actions
 generated:
   by: claude-code/claude-opus-5-5
-  at: 2026-11-06T20:45:00Z
+  at: 2026-12-08T22:01:14Z
 ---
 
-# Optional blocks
+# Rendering idioms
+
+## Optional blocks
 
 Guard the key with `with`, so an empty value renders nothing:[^helm-scaffold]
 
@@ -51,7 +56,27 @@ Use `if` when a block has several sources, and keep each source visible:
   {{- end }}
 ```
 
-# Chart fields beside user fields
+## Branches on several sources
+
+`with` takes only an `else`, or an `else with`; an `else if` after `with` is a
+parse error (`unexpected <if> in input`).[^go-template] When one key chooses
+between several values, write the chain with `if`, and reach the value through
+its full path:
+
+```yaml
+    passwordFromSecret:
+      {{- if .Values.auth.password.existingSecret }}
+      name: {{ required "auth.password.existingSecret.name is required when existingSecret is set" .Values.auth.password.existingSecret.name | quote }}
+      {{- else if eq .Values.credentials.mode "existing" }}
+      name: {{ required "credentials.existing.secretName is required when credentials.mode is existing" .Values.credentials.existing.secretName | quote }}
+      {{- else if eq .Values.credentials.mode "generated" }}
+      name: "{{ include "dragonflydb.fullname" . }}-password"
+      {{- else }}
+      {{- fail (printf "credentials.mode must be generated or existing, not %q" .Values.credentials.mode) }}
+      {{- end }}
+```
+
+## Chart fields beside user fields
 
 Write the keys the chart owns, then `omit` them from the user's map, so one key
 cannot render twice:
@@ -73,7 +98,7 @@ cannot render twice:
 Use `dig` with a default when `false` is a valid value, because `default` treats
 `false` as empty.
 
-# Merges
+## Merges
 
 Use a merge when the user can override a key the chart also sets, because YAML
 cannot hold a duplicate key. Keep it on the key it fills:
@@ -86,13 +111,13 @@ cannot hold a duplicate key. Keep it on the key it fills:
 A merge changes its first argument in place. When that argument comes from
 `.Values`, wrap it in `deepCopy` so one resource cannot alter another's values.
 
-# Variables and scope
+## Variables and scope
 
 - Inside `range` or `with`, reach root values through `$`.[^helm-variables]
 - Do not add a `$root := .` alias. `$` already does that.
 - Declare a variable in the smallest block that uses it.
 
-# Quoting and indentation
+## Quoting and indentation
 
 - Quote strings with `quote`. Leave integers and booleans unquoted, because a
   quoted integer can fail in Kubernetes.[^helm-tips]
@@ -102,7 +127,7 @@ A merge changes its first argument in place. When that argument comes from
 - Trim with `{{-` and `-}}`, avoid adjacent blank lines in rendered
   output, and indent control flow to match the YAML it wraps.[^helm-templates]
 
-# Comments
+## Comments
 
 - Use `{{- /* */}}` to explain template logic. It does not appear in rendered
   output.[^helm-templates]
@@ -110,3 +135,9 @@ A merge changes its first argument in place. When that argument comes from
   `--debug`.[^helm-templates]
 - Do not put `#` on a line that calls `required`, because Helm still evaluates
   it and rendering can fail.[^helm-templates]
+
+[^helm-scaffold]: helm create scaffold (defaultDeployment)
+[^go-template]: Go text/template, Actions
+[^helm-variables]: Helm template guide, Variables
+[^helm-tips]: Helm tips and tricks
+[^helm-templates]: Helm best practices, Templates
