@@ -1,0 +1,176 @@
+suite: sonarr workload, probes and storage
+templates:
+  - templates/all.yaml
+release:
+  name: sonarr
+  namespace: media
+tests:
+  - it: runs one pod at a time, so the old pod releases the database first
+    asserts:
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+        documentSelector:
+          path: kind
+          value: Deployment
+
+  - it: keeps the container name the 0.1 chart used
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].name
+          value: sonarr
+        documentSelector:
+          path: kind
+          value: Deployment
+
+  - it: probes /ping as localhost, which Allowed Hosts always accepts
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+          value:
+            path: /ping
+            port: http
+            httpHeaders:
+              - name: Host
+                value: localhost
+        documentSelector:
+          path: kind
+          value: Deployment
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.httpHeaders
+          value:
+            - name: Host
+              value: localhost
+        documentSelector:
+          path: kind
+          value: Deployment
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.httpHeaders
+          value:
+            - name: Host
+              value: localhost
+        documentSelector:
+          path: kind
+          value: Deployment
+
+  - it: serves port 8989 on a Service named after the release
+    asserts:
+      - equal:
+          path: metadata.name
+          value: sonarr
+        documentSelector:
+          path: kind
+          value: Service
+      - equal:
+          path: spec.ports
+          value:
+            - name: http
+              port: 8989
+              protocol: TCP
+              targetPort: http
+        documentSelector:
+          path: kind
+          value: Service
+
+  - it: mounts the release's -config claim at /config
+    asserts:
+      - equal:
+          path: metadata.name
+          value: sonarr-config
+        documentSelector:
+          path: kind
+          value: PersistentVolumeClaim
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: config
+            persistentVolumeClaim:
+              claimName: sonarr-config
+        documentSelector:
+          path: kind
+          value: Deployment
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: config
+            mountPath: /config
+        documentSelector:
+          path: kind
+          value: Deployment
+
+
+  - it: merges a deployment's Sonarr settings with PUID and PGID
+    set:
+      components:
+        main:
+          container:
+            env:
+              SONARR__SERVER__ALLOWEDHOSTS: sonarr,sonarr.example.com
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SONARR__SERVER__ALLOWEDHOSTS
+            value: sonarr,sonarr.example.com
+        documentSelector:
+          path: kind
+          value: Deployment
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PUID
+            value: "1000"
+        documentSelector:
+          path: kind
+          value: Deployment
+
+  - it: adds a deployment's library volume beside /config
+    set:
+      components:
+        main:
+          container:
+            volumeMounts:
+              media:
+                name: media
+                mountPath: /media/TV
+                subPath: TV
+          pod:
+            volumes:
+              media:
+                persistentVolumeClaim:
+                  claimName: media
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: media
+            mountPath: /media/TV
+            subPath: TV
+        documentSelector:
+          path: kind
+          value: Deployment
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: config
+            mountPath: /config
+        documentSelector:
+          path: kind
+          value: Deployment
+
+  - it: mounts no service account token
+    asserts:
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+        documentSelector:
+          path: kind
+          value: Deployment
+
+  - it: rejects the 0.1 chart's top-level keys
+    set:
+      image:
+        tag: 4.0.20
+    asserts:
+      - failedTemplate:
+          errorPattern: image
