@@ -1,1 +1,0 @@
-{{- include "common.httpRoute" (dict "rootCtx" $) -}}
