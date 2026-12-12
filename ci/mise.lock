@@ -76,7 +76,7 @@ url = "https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform
 url_api = "https://api.github.com/repos/yannh/kubeconform/releases/assets/438612666"
 
 [[tools.kubectl]]
-version = "1.36.2"
+version = "1.37.4"
 backend = "aqua:kubernetes/kubernetes/kubectl"
 specifiers = ["latest"]
 
