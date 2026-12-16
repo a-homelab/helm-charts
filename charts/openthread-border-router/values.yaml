@@ -23,7 +23,7 @@ image:
   repository: openthread/border-router
   pullPolicy: Always
   # Overrides the image tag whose default is the chart appVersion.
-  tag: latest@sha256:12c99b6aac94327ca7bcf9a1886017a918b58919afa91840823b95d6491561e7
+  tag: latest@sha256:46a12c45e88bf326e984e6e59d8fe1895e354ef534771689ae2670078544463f
 
 imagePullSecrets: []
 nameOverride: ""
