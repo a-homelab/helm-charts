@@ -422,7 +422,7 @@ worker:
   image:
     repository: codecov/self-hosted-worker
     pullPolicy: IfNotPresent
-    tag: "24.9.3@sha256:4b3beac5a2be72c8572fa20fc658b0bd8015c619b180a63a959ff5dbcc9f173b"
+    tag: "24.12.2@sha256:939333090e564de1fbe3359334924e1dc22fbd1bcf5f82bcd14ab736dd724d1f"
 
   imagePullSecrets: []
   nameOverride: ""
