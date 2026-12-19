@@ -130,7 +130,7 @@ gateway:
   image:
     repository: codecov/self-hosted-gateway
     pullPolicy: IfNotPresent
-    tag: "24.9.3@sha256:b456b5058be79f764802d88d832e0b6fa63d5754fc067e0086a93e34ae2b9497"
+    tag: "24.12.2@sha256:a5311eb8d3b7c8fa9af531fb807f28caeecab6b6901ca094094b26c31d5c476d"
 
   imagePullSecrets: []
   nameOverride: ""
