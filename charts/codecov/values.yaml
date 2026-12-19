@@ -333,7 +333,7 @@ api:
   image:
     repository: codecov/self-hosted-api
     pullPolicy: IfNotPresent
-    tag: "24.9.1@sha256:5c880b37e706718d4a94c6374b63ddaf3d39fcd41f8a14a6292539b1fbf8e4f4"
+    tag: "24.12.2@sha256:26ddaa2b22a973cc1b630ff6e3a4e8ebb6e77dd7aa96c1b7ac059b6d724d56d3"
 
   imagePullSecrets: []
   nameOverride: ""
