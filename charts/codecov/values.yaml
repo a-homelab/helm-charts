@@ -244,7 +244,7 @@ frontend:
   image:
     repository: codecov/self-hosted-frontend
     pullPolicy: IfNotPresent
-    tag: "24.9.3@sha256:c8d3557aa89c3864653b08b6817d07dbed80ad6f1510afd93fc07ce932585c70"
+    tag: "24.12.2@sha256:7c694232b19e7cb90b2e6c328b12f70aa4d4b3e8fb84f948f569b606ac72fd5b"
 
   imagePullSecrets: []
   nameOverride: ""
