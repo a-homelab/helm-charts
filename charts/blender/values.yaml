@@ -46,7 +46,7 @@ components:
     container:
       image:
         repository: lscr.io/linuxserver/blender
-        tag: 5.2.2-ls240@sha256:8b1377cca1a53009e5e2ad4bc313c21edee6abc89cf0333ef3f06b35a661be11
+        tag: 5.3.1-ls253@sha256:c6a5a8d8695b2cff3a6a7f25705e46e2bcc7893f0b46abf45114593e53d988d9
       env:
         PUID: "1000"
         PGID: "1000"
